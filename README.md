@@ -6,7 +6,7 @@ Made for screen shares, streams, teaching, and pasting output into chats,
 tickets, or an AI.
 
 > **It is a seatbelt, not a security product.** It catches the obvious stuff and
-> it will miss things, so you are still the last line of defense: read the
+> it will miss things, so you are still the last line of defense: test it and read the
 > output before anyone else sees it. Made for me and friends. No warranty.
 
 **Needs:** bash on Linux and Python 3. zsh is not supported yet.
