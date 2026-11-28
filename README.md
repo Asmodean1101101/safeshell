@@ -1,6 +1,6 @@
 ================================================================================
   SAFESHELL v8.0.0 - AUTO-REDACTING TERMINAL WRAPPER
-  Beginner README   (DRAFT for asmodean to review)
+  Beginner README  
 ================================================================================
 
 WHAT IS THIS?
