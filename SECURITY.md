@@ -1,5 +1,5 @@
 ================================================================================
-  SAFESHELL - SECURITY NOTES   (DRAFT for asmodean to review)
+  SAFESHELL - SECURITY NOTES
 ================================================================================
 
 WHAT SAFESHELL IS FOR
