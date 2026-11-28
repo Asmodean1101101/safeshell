@@ -1,2 +1,0 @@
-#!/bin/sh
-awk '{ printf "\036SAFESHELL-UNREDACT\036%s\n", $0 }'
