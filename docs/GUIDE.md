@@ -1,5 +1,5 @@
 ================================================================================
-  SAFESHELL - GUIDE   (DRAFT for asmodean to review)
+  SAFESHELL - GUIDE
 ================================================================================
 
 The README is the short version. This is the longer one: what each level does,
