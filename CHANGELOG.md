@@ -1,0 +1,331 @@
+================================================================================
+  SAFESHELL - CHANGELOG (the track record)
+================================================================================
+
+DRAFT for asmodean to review. The numbers below were measured on one Ubuntu
+24.04 machine (Python 3.11 to 3.13). Read "Not tested" before you publish.
+
+Newest first. His v5 to v7.11 history is kept word for word at the bottom.
+
+WHAT CHANGED IN v8.0.0 (DRAFT)
+------------------------------
+
+  New       Four cumulative levels with names: 1 secrets, 2 standard, 3 private, 4 public.
+            low/medium/high/max/protect still work. The hostname is hidden at every level.
+  New       Numbered stand-ins (--aliases): <IP-1>, <IP-2>, so a viewer can follow
+            "this host talks to that host" without seeing either.
+  New       --keep RANGE leaves a range visible (172.28.0.0/16, 10.2.0.0/24).
+  New       --preflight [PATH...] scans a .env or compose file and reports which lines would be hidden.
+  New       --discover lists where secrets probably live (names and counts only).
+  New       --filter, --init, --doctor, --panic, secret NAME, and `cmd | unredact`
+            (one command shown raw; level 4 asks on /dev/tty first).
+  New       The filter learns: a value caught once is hidden everywhere after it, in raw,
+            URL-encoded and base64 form, including values typed in `export X=...`.
+  New       One-file installer: dist/safeshell-8.0.0.txt is readme and installer in one
+            (`less` it, `sh` it). install.sh does the same from a checkout.
+  Changed   Rewritten around one rule engine (vendor key formats, URL credentials, labels,
+            command-line flags, cards, identity, private, public, generic token detector).
+  Changed   Output streams while it is produced (partial lines flush after about 0.12 s)
+            instead of waiting for a newline.
+  Changed   Per-line time budget: a line that takes too long is replaced by
+            "[safeshell: line withheld]", never shown.
+  Changed   The installer no longer puts the program in ~/.bashrc. Only a PATH line;
+            an old v7 block is replaced after a dated backup.
+  Changed   Config lives in ~/.config/safeshell (adds aliases and keep_ranges).
+  Fixed     Leaks found by comparing against v7.11 on 42 fake secrets in unusual shapes:
+            v7.11 at LOW leaked 15 of 42; v8 leaked 3 before its last patch and 0 after
+            (XML elements, escaped JSON, redis://:pw@host).
+  Fixed     False positives: at MEDIUM v7.11 changed 12 of 19 ordinary lines (versions,
+            package names, "Key: value", commit ids); v8 changed 0 of 19.
+  Tested    31 engine tests (Python 3.11, 3.12, 3.13), 28 pty tests (bash, zsh, dash),
+            install tests (sh and dash), selftest, a Python 3.6 syntax check,
+            a ReDoS timing test, ordinary command output (df, mount, ls, dpkg, pip).
+  Tested    Generic detector on random tokens: letters-and-digits tokens of 20 characters
+            or fewer are found about 76-90% of the time; 32+ characters about 99%.
+  Lesson    One Engine reused across test cases "learned" earlier secrets and hid
+            leaks: a first run said 0 leaks of 94. Every case now gets a fresh Engine.
+  Lesson    Learning the value of `password: password` poisoned later output. Only
+            secret-looking, non-word values are learned.
+  Note      Ordinary tokens hidden by level (package names, build ids): about 1.4% at 2,
+            2.5% at 3, 3.9% at 4. That is the price of catching random strings.
+  Note      Not hidden, by design or limit: full-screen programs (vim, htop, less), secrets
+            split over lines or paused longer than ~120 ms, look-alike Cyrillic letters in
+            labels, bare names like allegro.pl at level 4 without a scheme, typed text as
+            you type it. See SECURITY.md.
+
+  Not tested (said plainly):
+            Fedora/RHEL, Arch/Artix, SUSE and Alpine runs exist only as CI configuration.
+            The installer under busybox ash, ksh and posh was only syntax-checked (-n).
+            Real use on asmodean's Artix machine.
+
+----------------------------------------------------------------------
+HISTORY (v7.11 and earlier, unchanged)
+----------------------------------------------------------------------
+
+WHAT CHANGED IN v7.11
+---------------------
+
+  New       The level and your name lists apply while safeshell is running. The
+            filter checks posture, known_values, allow_patterns and
+            show_domains four times a second and reloads when one changes. A
+            half-written or invalid posture file is ignored (the current level is
+            kept, never a fall back to MEDIUM).
+  New       The prompt follows the level: a hook before each prompt reads the
+            posture file, rebuilds the masked prompt (so HIGH hides <USER> in it)
+            and prints "[safeshell] level now ...".
+  Changed   `safeshell --setup` inside safeshell no longer says to restart.
+            `safeshell --status` adds "running now" (the level in force).
+  Changed   The prompt-masking code in the ~/.bashrc block is now a function.
+  Note      Needs the installer re-run AND one restart of safeshell, since the
+            running filter is the old version until then.
+  Lesson    The level was read once at start, so a saved choice and the running
+            level could differ with nothing on screen saying so.
+
+WHAT CHANGED IN v7.10
+---------------------
+
+  New       Your own allowed patterns: ~/.config/safeshell/allow_patterns lists
+            text that the random-string detector must leave alone. One entry per
+            line: plain text with * as a wildcard, or re: and a regular
+            expression. An entry is compared with the whole word around the
+            suspicious text, so a path with dots in it still matches.
+            It only quiets the random-string detector. Labeled secrets
+            (API_KEY=...), known key formats and the names in known_values stay
+            hidden even inside an allowed path.
+  New       `safeshell --status` shows how many allowed patterns are loaded.
+  Changed   The installer creates the file once from a template and never
+            overwrites it. Before, the only fix for a false hit was editing
+            ALLOW_PATTERNS inside the script, and every update overwrote that.
+  Tested    Entries apply (plain, wildcard with dots, regex); a broken regex line
+            is skipped without a crash; an empty or missing file changes
+            nothing; the installer run twice keeps the list.
+  Lesson    A fix that lives inside the script cannot survive an update. User
+            settings belong in the settings folder.
+
+WHAT CHANGED IN v7.9.3
+----------------------
+
+  Fixed     Paths were being hidden as random strings at EVERY level, including
+            LOW. The detector judged a whole path as one string, and only paths
+            starting with a few system folders were exempt. Relative paths, ~/
+            paths and dated folders (odysseus-audit-20261125-221933/parts/38.txt)
+            became <LONG_STRING_REDACTED>. A path is now judged one piece at a
+            time between the slashes, so only a piece that really looks like a
+            token or a hash is hidden. Words joined by - or _ (Game-Win64-
+            Shipping) count as names. Disk serials under /dev stay readable.
+  Fixed     A secret used as a folder name under a system folder
+            (/tmp/<random>/config) was shown. v7.9.1 hid it; the v7.9.2 change
+            that keeps long system paths readable introduced the leak. It is
+            hidden again. Container and commit ids (plain
+            hex) under system folders stay readable.
+  Fixed     ~/.cache/<random>/db was skipped because the text before it was a
+            dot. A path after a dot folder is now checked.
+  Tested    Path cases and secret cases at all four levels, plus generated
+            lines compared with v7.9.2: the new version hides random folder
+            names the old one showed. The only newly visible items were random
+            strings of letters only, which the old version also showed when
+            they stood alone. Known gap: a random string of letters only (no
+            digits), 24 or more characters long.
+  Lesson    v7.9.2 fixed false hits on paths and, in doing so, opened a leak.
+            A fix has to be tested against secrets as well as against the false
+            hits it removes.
+
+WHAT CHANGED IN v7.9.2
+----------------------
+
+  Fixed     Programs started inside safeshell no longer print "write error:
+         Broken pipe" on `cmd | head` and similar (safeshell was passing on
+         Python's ignored SIGPIPE). Long file paths under /home, /usr, /var,
+         /etc, /opt, /tmp... are no longer hidden as random strings at LOW and
+         MEDIUM.
+
+WHAT CHANGED IN v7.9.1
+----------------------
+
+  Docs      README shortened: the long per-version sections were replaced by one
+            line per version. The code is identical to v7.9 (the version string
+            still says 7.9). Two uploaded copies of this edition are identical.
+  Lesson    Six full "what changed" sections had grown the README to about 1,900
+            lines. The detail now lives in this file.
+
+WHAT CHANGED IN v7.9
+--------------------
+
+  Fixed     A terminal that merely INHERITED safeshell's environment (a new
+            window, tmux or file manager started from inside a protected shell)
+            said "already inside safeshell", refused to start it, and showed
+            your real hostname in its prompt: unprotected, but looking
+            protected. safeshell now remembers which terminal it created
+            (SAFESHELL_TTY) and only counts that one as "inside". Other windows
+            can start safeshell normally. Also: a shell started inside safeshell
+            (typing bash) now gets the masked prompt too, and the prompt/history
+            markers are no longer passed on to child programs. Re-run the
+            installer, and start safeshell in a fresh window.
+
+WHAT CHANGED IN v7.8
+--------------------
+
+  New       safeshell --historyerase N: erase only the last N lines of your bash
+            history instead of all of it. Shows them with secrets hidden and
+            asks y/N. Works with --yes. Needs the new ~/.bashrc block so the
+            erase command itself is not counted and this terminal's memory is
+            refreshed: re-run the installer. Without a number it works as before.
+
+WHAT CHANGED IN v7.7
+--------------------
+
+  Fixed     Piping a safeshell command into something that stops reading early
+            (safeshell --help | head -3) printed a Python error. It now stops
+            quietly with exit code 1. A --delete that loses its output pipe
+            stops before deleting anything.
+
+WHAT CHANGED IN v7.6
+--------------------
+
+  New       safeshell --help (also -h and help): prints every command, grouped,
+            with one-line descriptions. safeshell --version prints the version.
+            Mistyped options now print one short line that points to --help
+            instead of a long usage block. Nothing else changed.
+
+WHAT CHANGED IN v7.5
+--------------------
+
+  Changed   safeshell --scroll now recognises far more terminals (it looks at the
+            programs above your shell, not only environment variables) and
+            changes the setting itself for GNOME Terminal, GNOME Console,
+            Ptyxis, XFCE Terminal 1.1+, Konsole (current tab) and tmux. Other
+            terminals, SSH sessions and the Linux console get exact steps.
+            Nothing else changed.
+
+WHAT CHANGED IN v7.4
+--------------------
+
+  New       safeshell --historyerase [--all] [--yes]: empty your whole bash
+            history file (and with --all, the common python / node / mysql /
+            psql / sqlite / redis / less history files). Asks you to type yes.
+            Also clears the current terminal's in-memory history.
+  Changed   The ~/.bashrc block has a new `safeshell` function that handles
+            --historyerase as well as --delete. Re-run the installer.
+
+WHAT CHANGED IN v7.3
+--------------------
+
+  New       safeshell --scroll [N]: detect your terminal and raise its
+            scrollback to N lines (100 to 1000000). It changes GNOME Terminal
+            and tmux itself, and prints exact steps for other terminals.
+            No argument: show what it sees. Nothing else changed; the ~/.bashrc
+            block is the same as v7.2.
+
+WHAT CHANGED IN v7.2
+--------------------
+
+  New       safeshell --history: toggle bash history ON/OFF for safeshell
+            sessions (on / off / status also work). Saved, shown in the
+            banner and in --status. Applies at the next safeshell start.
+  New       safeshell --delete: scan the history file for secret-looking lines,
+            preview them redacted, ask, delete. --dry-run, --yes, --strict, and
+            extra file names are supported. No backup is kept (it would keep
+            the secrets).
+  New       ~/.bashrc block: enforces history OFF inside safeshell, and adds a
+            `safeshell` function so --delete also refreshes the history held
+            in the current terminal's memory. Re-run the installer to get it.
+
+WHAT CHANGED IN v7.1
+--------------------
+
+  New       First-run setup: two questions (how careful, which names to hide)
+            with LOW / MEDIUM / HIGH / PROTECT YOUR ASS!!!
+            postures. `safeshell --setup` redoes it,
+            `safeshell --status` shows it.
+  Changed   Home-folder names (/home/alice) are now shown at LOW and MEDIUM and
+            hidden at HIGH, because they contain your username and the username
+            is allowed to show below HIGH. v7 hid them always. Choose HIGH or
+            higher to keep that behavior.
+  New       Kubernetes pod names (kubernetes-dashboard-5c8b9d7f6-x2k9p) are no
+            longer hidden as random strings, so Kubernetes lessons stay readable.
+            Only names in Kubernetes' own format are allowed; a real random
+            token almost never fits it. A pod name that has a password label
+            on the same line (password=...) is still hidden by that rule.
+  New       Your hostname is hidden at every level even if known_values is
+            edited or emptied.
+  New       The banner shows your posture and what is not covered.
+  New       The installer warns if your login shell is not bash.
+  Note      Setup runs the first time you START safeshell, not during the
+            install: pasting the installer into a terminal would feed the
+            rest of the paste into any question.
+
+WHAT CHANGED IN v7
+------------------
+
+  Same three commands. Nothing new to learn; only how output is handled.
+
+  Fixed     Output with NO trailing newline (printf 'API_KEY=...' with no \n, or a
+            line that arrives in slow pieces) was shown raw after 50 ms. It is
+            now held until the line completes (up to one second), or shown
+            redacted. Prompts, your own typing, and full-screen programs are
+            still shown instantly, so the shell feels the same.
+  Fixed     Color and erase codes (grep --color, ls --color) could split a word
+            like PASSWORD from its "=" so the value was not hidden. Lines are now
+            checked with those codes removed. A line that needed nothing hidden
+            keeps its colors; a line that did is shown without colors.
+  Fixed     A lone carriage return (progress bars) now ends a line, so progress
+            output still updates live.
+  Fixed     A very long line of unbroken letters and digits (a one-line base64 blob,
+            tens of thousands of characters) could make the terminal look frozen
+            for seconds. One rule was slow on it; it is now fast.
+  Docs      Four-part numbers (6.1.0.5) look like IPs and are hidden; README now
+            says so. Older bash (before 5.1) may show a prompt about a second
+            late; everything else is unchanged.
+
+WHAT CHANGED IN v6
+------------------
+
+  Removed   safeoff / safeon / safestatus. The toggle was a file that stayed
+            behind after you left safeshell, so the NEXT session could start
+            with redaction silently off while the banner said ON. The
+            interface is now just: safeshell, exit, | unredact.
+  Fixed     Times such as 12:34:56 and MAC addresses were being turned into
+            <IPV6>. Times are left alone; MAC addresses now show as <MAC>.
+  Fixed     127.0.0.1 was turned into <IP>. It is now left alone.
+  Fixed     /root was never redacted. It is now.
+  Fixed     Words like "Author:", "passed:", "MANPATH=" and "DESKTOP_SESSION="
+            were blanked. Labels now match whole words (API_KEY, db-password,
+            SSH_AUTH_SOCK) instead of any text that contains "key" or "auth".
+  Fixed     "Basic ..." in ordinary text was blanked. Only Authorization
+            headers and "Bearer <token>" are treated as credentials now.
+  Fixed     The installer no longer adds duplicate lines to ~/.bashrc when you
+            run it twice. It owns one marked block and rewrites it.
+  Fixed     Needed Python 3.9 or newer just to exit. Now works on older ones.
+  Docs      README now matches what the installer actually does.
+
+UPGRADING FROM v7.8 and older (v7.7 ... v6): run the v7.9 installer. Next time you start safeshell it
+asks its two questions once. Your known_values are kept (a dated backup is made).
+
+v5 (earliest edition in this record)
+------------------------------------
+
+  The README described five layers (known values, labeled secrets, known-prefix
+  keys, random-looking strings, and the prompt) and a safeoff / safeon /
+  safestatus toggle, which v6 removed. Its installer already ran in "slim mode"
+  (hostname only), but the README still described auto-adding the username,
+  LAN addresses, the folder name and container names. v6 fixed that mismatch
+  ("README now matches what the installer actually does").
+
+RECURRING THEMES (what the record shows)
+----------------------------------------
+
+  - Most fixes were false hits (harmless text hidden) or misses on odd input
+    (no newline, colors, very long lines). Each time the rule was narrowed, the
+    test list grew.
+  - README and installer drifted apart more than once (v5, v7.9.1). Check them
+    together before releasing.
+  - Anything the user edits belongs in the settings folder, not in the script
+    (known_values since v5; allow_patterns since v7.10).
+
+STILL NOT COVERED (unchanged)
+-----------------------------
+
+  What you type or paste; files on disk; full-screen programs (nano, vim, less);
+  a secret split across two lines or encoded; images and binary output; window
+  titles; a short unlabeled password that looks like a word; a random string of
+  letters only. You are still the last line of defense.
