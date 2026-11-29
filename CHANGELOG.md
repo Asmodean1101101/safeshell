@@ -8,6 +8,16 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.0.1
+----------------------
+  - --setup: pressing Enter now keeps your current level, stand-ins and ports (it used to reset
+    them to STANDARD / off). Ctrl-D or Ctrl-C cancels and changes nothing (it used to save defaults).
+    Everything is saved at the end, so a half-finished setup can no longer leave a mixed state.
+  - The protected shell no longer inherits Python's ignored SIGPIPE. Before, `cmd | head` made cmd print
+    "write error: Broken pipe" (once per write, so hundreds of times in a loop) instead of ending quietly.
+  - unredact asks for confirmation based on the level in force now, not the one the shell started with.
+  - --level, --setup and --status warn when SAFESHELL_LEVEL_OVERRIDE is set, because it wins over the saved level.
+
 WHAT CHANGED IN v8.0.0
 ----------------------
 

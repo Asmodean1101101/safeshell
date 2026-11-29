@@ -9,7 +9,7 @@
 # It asks no questions (so it also works when piped: sh install.sh).
 set -eu
 
-VERSION="8.0.0"
+VERSION="8.0.1"
 PREFIX="${HOME}/.local"
 KEEP_BASHRC=0
 UNINSTALL=0

@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.0.0 - AUTO-REDACTING TERMINAL WRAPPER
+  SAFESHELL v8.0.1 - AUTO-REDACTING TERMINAL WRAPPER
   Beginner README
 ================================================================================
 
@@ -77,11 +77,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.0.0.txt. It is this README and
+The easy way is the single file, safeshell-8.0.1.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.0.0.txt
-    sh safeshell-8.0.0.txt
+    less safeshell-8.0.1.txt
+    sh safeshell-8.0.1.txt
 
 Or, from a download of the whole repo:
 
@@ -94,7 +94,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.0.0.txt
+    sha256sum safeshell-8.0.1.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -113,7 +113,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.0.0" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.0.1" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -465,6 +465,9 @@ WHAT'S NEW
 
 One line per version. The full record is in CHANGELOG.md.
 
+  v8.0.1 Fixes: no more "Broken pipe" errors from `cmd | head` inside safeshell; --setup keeps your
+         current settings on Enter and changes nothing on Ctrl-C/Ctrl-D; unredact checks the live level;
+         a warning when SAFESHELL_LEVEL_OVERRIDE is set.
   v8.0.0 Four named levels. Ports can be hidden and numbered (--ports). Many more kinds of secret caught (XML, JSON, URLs,
          command flags, key formats) with fewer false hits. Output shows while
          it is printed. zsh works. Numbered stand-ins, --keep, --preflight,

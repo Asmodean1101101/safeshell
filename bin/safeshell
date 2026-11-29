@@ -34,7 +34,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.0.0"
+VERSION = "8.0.1"
 
 # =============================================================================
 # Levels
@@ -1678,6 +1678,14 @@ def run_session():
     _write_all(1, banner.encode())
     pid, master = pty.fork()
     if pid == 0:
+        # Python ignores SIGPIPE (and SIGXFSZ) and exec keeps that, so every program in the shell
+        # would inherit it: `cmd | head` then makes cmd print "write error: Broken pipe" (once per
+        # write, in a loop) instead of ending quietly. Give the shell the normal defaults back.
+        for _name in ("SIGPIPE", "SIGXFSZ"):
+            try:
+                signal.signal(getattr(signal, _name), signal.SIG_DFL)
+            except (AttributeError, OSError, ValueError):
+                pass
         try:
             env["SAFESHELL_TTY"] = os.ttyname(0)
         except OSError:
@@ -2353,23 +2361,41 @@ def _level_menu(w):
     w("                 hashes and normal output stay readable. For: live streams.\n")
 
 
+def _ask_strict(prompt, default=""):
+    """Like _ask, but end of input (Ctrl-D, closed terminal) raises instead of silently
+    answering with the default."""
+    return input(prompt).strip() or default
+
+
 def cmd_setup(args):
+    _warn_override()
+    try:
+        return _cmd_setup(args)
+    except (EOFError, KeyboardInterrupt):
+        sys.stdout.write("\nSetup cancelled. Nothing was changed.\n")
+        return 1
+
+
+def _cmd_setup(args):
     w = sys.stdout.write
+    cur_level = load_level() or "standard"
+    cur_alias = load_aliases() == "on"
+    cur_ports = load_ports() == "on"
     w("\nsafeshell setup: 4 quick questions. Redo any time with: safeshell --setup\n\n")
     w("1) How careful should it be? (your hostname is hidden at every level)\n")
     _level_menu(w)
     level = None
     for _ in range(2):
-        level = norm_level(_ask("Choose 1, 2, 3 or 4 [2]: ", "2"))
+        level = norm_level(_ask_strict("Choose 1, 2, 3 or 4 [%d, now]: " % rank(cur_level), cur_level))
         if level:
             break
         w("   Please type 1, 2, 3 or 4.\n")
     if not level:
-        level = "standard"
-        w("   Using STANDARD.\n")
+        level = cur_level
+        w("   Keeping %s.\n" % LABELS[level])
     w("\n2) Any names that must never show on screen? Project, client, server,\n")
     w("   container or people names. Separate with commas, or press Enter to skip.\n")
-    raw = _ask("Names: ", "")
+    raw = _ask_strict("Names: ", "")
     added, skipped = [], []
     for name in [n.strip().strip("'\"") for n in raw.split(",")]:
         if not name:
@@ -2380,26 +2406,26 @@ def cmd_setup(args):
         if name not in added:
             added.append(name)
     added = added[:150]
-    if added:
-        path = conf_path("known_values")
-        try:
-            with open(path, "rb") as f:
-                old = f.read()
-        except OSError:
-            old = b""
-        have = set(old.splitlines())
-        fresh = [a for a in added if a.encode() not in have]
-        if fresh:
-            head = b"" if old.endswith(b"\n") or not old else b"\n"
-            mark = b"" if b"# --- added by safeshell setup ---" in old else b"# --- added by safeshell setup ---\n"
-            save_private(path, old + head + mark + "".join(a + "\n" for a in fresh).encode())
     w("\n3) Numbered stand-ins? With them on, the same hidden address always gets the same\n")
     w("   number (<IP-1>, <IP-2>), so viewers can follow what talks to what.\n")
-    alias = _ask("Turn them on? [y/N]: ", "n").lower() in ("y", "yes")
+    alias = _ask_strict("Turn them on? [%s]: " % ("Y/n" if cur_alias else "y/N"), "y" if cur_alias else "n").lower() in ("y", "yes")
     w("\n4) Hide ports too? Ports in listen lines, host:port, port mappings and URLs become\n")
     w("   <PORT> (numbered if stand-ins are on). Even localhost ports. Normal numbers stay readable.\n")
-    ports = _ask("Hide ports? [y/N]: ", "n").lower() in ("y", "yes")
+    ports = _ask_strict("Hide ports? [%s]: " % ("Y/n" if cur_ports else "y/N"), "y" if cur_ports else "n").lower() in ("y", "yes")
     try:
+        if added:
+            path = conf_path("known_values")
+            try:
+                with open(path, "rb") as f:
+                    old = f.read()
+            except OSError:
+                old = b""
+            have = set(old.splitlines())
+            fresh = [a for a in added if a.encode() not in have]
+            if fresh:
+                head = b"" if old.endswith(b"\n") or not old else b"\n"
+                mark = b"" if b"# --- added by safeshell setup ---" in old else b"# --- added by safeshell setup ---\n"
+                save_private(path, old + head + mark + "".join(a + "\n" for a in fresh).encode())
         save_private(conf_path("posture"), level + "\n")
         save_private(conf_path("aliases"), ("on" if alias else "off") + "\n")
         save_private(conf_path("ports"), ("on" if ports else "off") + "\n")
@@ -2419,6 +2445,7 @@ def cmd_setup(args):
 
 def cmd_status(args):
     w = sys.stdout.write
+    _warn_override()
     lvl = load_level() or "standard"
     w("safeshell %s\n" % VERSION)
     w("  protected now : %s\n" % ("yes (this terminal is filtered)" if _inside() else "no (not inside safeshell)"))
@@ -2436,7 +2463,15 @@ def cmd_status(args):
     return 0
 
 
+def _warn_override():
+    ov = os.environ.get("SAFESHELL_LEVEL_OVERRIDE")
+    if ov:
+        sys.stderr.write("safeshell: WARNING: SAFESHELL_LEVEL_OVERRIDE=%s is set and wins over the saved level. "
+                         "Run `unset SAFESHELL_LEVEL_OVERRIDE` to let --level/--setup take effect.\n" % ov)
+
+
 def cmd_level(args):
+    _warn_override()
     if not args:
         lvl = load_level() or "standard"
         sys.stdout.write("level %d %s: %s\n" % (rank(lvl), LABELS[lvl], LEVEL_BLURB[lvl]))
@@ -2793,7 +2828,8 @@ def cmd_unredact(args):
         for chunk in iter(lambda: inp.read(65536), b""):
             out.write(chunk)
         return 0
-    if os.environ.get("SAFESHELL_LEVEL") == "4":
+    live = norm_level(os.environ.get("SAFESHELL_LEVEL_OVERRIDE")) or load_level()
+    if (rank(live) if live else int(os.environ.get("SAFESHELL_LEVEL") or 0)) == 4:
         try:
             with open("/dev/tty", "r+") as tty_:
                 tty_.write("safeshell: level 4 is for live streams. Show this output unhidden? [y/N] ")
