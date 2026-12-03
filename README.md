@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.0.1 - AUTO-REDACTING TERMINAL WRAPPER
+  SAFESHELL v8.0.2 - AUTO-REDACTING TERMINAL WRAPPER
   Beginner README
 ================================================================================
 
@@ -33,7 +33,7 @@ COMMAND LIST
     safeshell --setup             Choose how careful, and which names to hide
     safeshell --status            Show your current settings
     safeshell --level [1-4|name]  Show or change the level
-    safeshell --aliases [on|off]  Numbered stand-ins: <IP-1>, <IP-2>
+    safeshell --aliases [on|off]  Numbered stand-ins: <IP-1>, <KEY-2>, ...
     safeshell --ports [on|off]    Hide ports too: <PORT>, or <PORT-1> numbered
     safeshell --keep [RANGE]      Leave an address range visible
     safeshell --show-domain NAME  Leave one domain visible (level 4)
@@ -77,11 +77,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.0.1.txt. It is this README and
+The easy way is the single file, safeshell-8.0.2.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.0.1.txt
-    sh safeshell-8.0.1.txt
+    less safeshell-8.0.2.txt
+    sh safeshell-8.0.2.txt
 
 Or, from a download of the whole repo:
 
@@ -94,7 +94,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.0.1.txt
+    sha256sum safeshell-8.0.2.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -113,7 +113,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.0.1" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.0.2" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -131,10 +131,12 @@ answer. Change it any time with `safeshell --setup` or `safeshell --level 3`,
 and see it with `safeshell --status`. Your hostname is hidden at every level.
 Each level hides everything the one below it hides, and a bit more.
 
-  1  SECRETS   Passwords, API keys, tokens, card numbers, private keys.
+  1  SECRETS   Passwords, password hashes, API keys, tokens, card numbers,
+               private keys, and your hostname. Nothing else: your own names
+               (known_values) stay visible at this level.
                For private notes or a teammate you trust.
-  2  STANDARD  Secrets, plus IP addresses, MAC addresses, emails and cloud
-               account ids. (the default)
+  2  STANDARD  Secrets, plus your own names (known_values), IP addresses,
+               MAC addresses, emails and cloud account ids. (the default)
                For screen shares, tickets and AI chats.
   3  PRIVATE   Standard, plus your username, home-folder names, internal host
                names (.local, .internal, .lan, .corp) and the words you
@@ -165,8 +167,9 @@ WHAT YOU WILL SEE
 
 Hidden text is swapped for a placeholder:
 
-  <HOST>                  your hostname
-  <KNOWN>                 your own names (see "YOUR OWN NAMES")
+  <HOST>                  your hostname, with its domain and trailing digits
+                          (labbox, labbox.local, labbox01). Never numbered.
+  <KNOWN>                 your own names (level 2 and up; see "YOUR OWN NAMES")
   <USER>                  your username and home folder (level 3 and up)
   <EMAIL>                 email addresses (level 2 and up)
   <IP>  <IPV6>  <MAC>     network addresses (level 2 and up)
@@ -180,13 +183,25 @@ Hidden text is swapped for a placeholder:
                           API_KEY=..., password=..., Authorization: ...
                           (the label stays, so output is still readable)
   <KEY> <JWT> <SSH_KEY>   known key formats, login tokens, private keys
+  <HASH>                  password hashes ($6$..., $2b$..., yescrypt, htpasswd)
   <URL_CRED>  <CC>        user:password inside a URL, card numbers
   <TOKEN>  <LONG_STRING_REDACTED>
                           random-looking strings it cannot name
 
-With `safeshell --aliases on` the same hidden thing always gets the same
-number: <IP-1>, <IP-2>, <MAC-1>. Viewers can follow "this talks to that"
-without seeing either.
+With `safeshell --aliases on` EVERY kind of hidden thing is numbered, one counter
+per kind, and the same hidden value always gets the same number:
+
+  <IP-1> <IP-2> <MAC-1> <EMAIL-1> <DOMAIN-1> <PORT-1> <UUID-1> <USER-1>
+  <KNOWN-1> <REDACTED-1> <KEY-1> <JWT-1> <HASH-1> <CC-1> <URL_CRED-1> <SSH_KEY-1>
+  <TOKEN-1> <LONG_STRING_REDACTED-1> <INTERNAL_HOST-1> <QUERY-1>
+
+Viewers can follow "this talks to that", "the same password was used twice" or
+"two different keys" without seeing any of them. A private key counts as one
+value (every line of it shows the same number). Client-acme, ClientAcme and
+client_acme are the same name, so they share a number. The only thing that is
+never numbered is the hostname of the machine you are on: that stays <HOST>.
+(Other machines' names, such as cloud hosts, are numbered <HOST-1>, <HOST-2>.)
+The numbers restart for every safeshell session.
 
 Left alone on purpose, so output stays useful: 127.0.0.1, localhost, ::1,
 dates, times, version numbers (3.11.2), file paths and commit ids. A public
@@ -242,11 +257,16 @@ Safeshell only watches what appears on screen. It does not see:
   - Full-screen programs (nano, vim, less, htop, tmux). They are passed
     through untouched. To look at a file that might hold secrets, use:
     cat file
-  - A secret split across two lines, or one that pauses for more than about a
-    tenth of a second in the middle of a line.
+  - A secret split across two lines, except in these common shapes, which are
+    caught: "Password:" with the value on the next line, a YAML block (password: |
+    or >), and "- name: DB_PASSWORD" followed by "value: ...". Also a secret that
+    pauses for more than about a tenth of a second in the middle of a line.
   - A label written with look-alike letters from another alphabet (Cyrillic).
   - Images, PDFs and binary output.
   - Window titles, tmux status bars and desktop notifications.
+  - Bare hashes with no label and no dump format (an MD5 or NTLM hash alone on
+    a line looks the same as a commit or file checksum), and bare 32-character
+    keys with no label (some Datadog keys).
   - A short password that looks like a word (hunter2). No filter can tell it
     from English. Random strings of 20 characters or less are caught about
     8 times in 10; 32 or more, almost always.
@@ -266,7 +286,8 @@ setup questions ask once. To add more later:
 
     nano ~/.config/safeshell/known_values
 
-One name per line; lines starting with # are ignored. A name is hidden in any
+One name per line; lines starting with # are ignored. Names are hidden at level 2
+and up (level 1 hides secrets and your hostname only). A name is hidden in any
 spelling: client-acme, ClientAcme and client_acme all match. New names apply
 within a second, even in a running safeshell.
 
@@ -465,6 +486,13 @@ WHAT'S NEW
 
 One line per version. The full record is in CHANGELOG.md.
 
+  v8.0.2 Level 1 is exactly secrets + hostname (your own names start at level 2). Password hashes are
+         hidden at every level. Numbered stand-ins now cover EVERY kind of hidden text (not just
+         addresses); only your own hostname stays a plain <HOST>. Fixes: quoted passwords with spaces,
+         secrets on the line after their label (YAML blocks, name/value pairs), .pgpass lines,
+         passwords labelled in other languages, NTLM and card security codes, bare card numbers, 20 more
+         key formats, a cut-short private key no longer hides the output that follows, more hostname
+         sources, the hostname's domain and trailing digits, and fewer false hits (PyJWT==2.15.0).
   v8.0.1 Fixes: no more "Broken pipe" errors from `cmd | head` inside safeshell; --setup keeps your
          current settings on Enter and changes nothing on Ctrl-C/Ctrl-D; unredact checks the live level;
          a warning when SAFESHELL_LEVEL_OVERRIDE is set.

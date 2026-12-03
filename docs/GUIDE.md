@@ -44,7 +44,7 @@ a second, even in a running safeshell.
   allow_patterns   Text that must NOT be hidden. One per line, * is a wildcard,
                    re: starts a regular expression.
   show_domains     Domains to leave visible at level 4.
-  aliases          on or off: numbered stand-ins like <IP-1>.
+  aliases          on or off: numbered stand-ins for every kind of hidden text (<IP-1>, <KEY-2>...); only your own hostname stays <HOST>.
   ports            on or off: hide every port in listen lines, host:port,
                    port mappings and port labels (--ports). Off by default.
   keep_ranges      Address ranges to leave visible (--keep).

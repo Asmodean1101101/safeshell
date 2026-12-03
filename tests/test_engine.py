@@ -249,9 +249,34 @@ class FeatureTests(unittest.TestCase):
             self.assertNotIn("registeredSECRETvalue1", red(e, form))
 
     def test_known_names_any_spelling(self):
-        e = engine("secrets", known=[b"client-acme"])
+        e = engine("standard", known=[b"client-acme"])
         for form in ("client-acme", "ClientAcme", "client_acme", "CLIENT ACME", "client.acme"):
             self.assertNotIn("cme", red(e, "project " + form + " ready").replace("ready", ""), form)
+
+    def test_level1_is_secrets_and_hostname_only_so_known_names_stay_visible(self):
+        e = engine("secrets", known=[b"client-acme"], hostnames=["labbox"])
+        self.assertEqual(red(e, "client-acme on labbox"), "client-acme on <HOST>\n")
+        for lvl in ("standard", "private", "public"):
+            self.assertIn("<KNOWN>", red(engine(lvl, known=[b"client-acme"]), "client-acme"), lvl)
+
+    def test_password_hashes_hidden_at_every_level(self):
+        hashes = ["$6$rounds=5000$saltsalt$" + "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghi",
+                  "$2b$12$" + "abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234",
+                  "$y$j9T$abcdefgh$ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq",
+                  "$apr1$abcdefgh$ABCDEFGHIJKLMNOPQRSTUV",
+                  "pbkdf2_sha256$600000$saltsalt$ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef=",
+                  "{SSHA}ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef=="]
+        for lvl in ss.LEVELS:
+            e = engine(lvl)
+            for h in hashes:
+                out = red(e, "user:" + h + ":19000:0")
+                self.assertIn("<HASH>", out, (lvl, h))
+                self.assertNotIn(h[4:20], out, (lvl, h))
+
+    def test_shell_dollar_variables_are_not_hashes(self):
+        e = engine("secrets")
+        line = 'echo $1$HOME_DIR and awk "{print $1$2}" and price $5$ each'
+        self.assertEqual(red(e, line), line + "\n")
 
     def test_hostname_hidden_at_every_level_short_names_only_in_context(self):
         for lvl in ss.LEVELS:

@@ -8,6 +8,47 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.0.2
+----------------------
+  Policy
+  - Level 1 is now exactly: secrets (passwords, password hashes, API keys, tokens, card numbers, private
+    keys) plus the hostname of the machine you are on. Your own names (known_values) are hidden from
+    level 2 up; at level 1 they stay visible. Level 2 and above behave as before.
+  Numbering (--aliases, the setup question)
+  - Numbered stand-ins now cover EVERY kind of hidden text, one counter per kind: <REDACTED-1>, <KEY-1>,
+    <HASH-1>, <CC-1>, <URL_CRED-1>, <SSH_KEY-1>, <TOKEN-1>, <KNOWN-1>, <USER-1>, <EMAIL-1>, <IP-1>,
+    <UUID-1>... The same value always gets the same number (case-sensitive for secrets, case-blind for
+    names and addresses); one private key is one value; a secret and its base64 or URL-encoded form share
+    a number. Only the hostname of the current machine stays a plain <HOST>. Other machines' names are
+    <HOST-1>. Output you type no longer uses up numbers.
+  Gaps closed
+  1  Quoted passwords with spaces ('my pass word') are hidden whole; $VARIABLE references are left visible.
+  2  Secrets on the lines after their label: YAML block scalars (password: | and >), k8s/compose/JSON
+     "name: DB_PASSWORD" + "value: ...", and the inline {"name":...,"value":...} form.
+  3  ~/.pgpass lines (host:port:db:user:password).
+  4  Labels in other languages (Passwort, Kennwort, mot de passe, contraseña, senha, hasło...).
+  5  Windows LM:NT pairs (pwdump/secretsdump) and NTLM/NT-hash labels. New: password hashes (sha512/256/
+     md5-crypt, bcrypt, yescrypt, htpasswd, argon2, pbkdf2, phpass, LDAP) are hidden as <HASH> at every level.
+  6  Card security codes (cvv, cvc) and card_number labels.
+  7  A bare card number is hidden when it has the right length and Luhn check for a real card network
+     (Visa, Mastercard, Amex, Discover, Diners, JCB, UnionPay), or sits in a JSON/line with card words.
+     Numbers introduced by id, order, ref, serial, timestamp... stay visible.
+  8  Notion, Linear, HubSpot, Sentry, PlanetScale, Postman, Databricks, Atlassian, Supabase, Mailchimp,
+     Doppler, Pulumi, Terraform Cloud, New Relic, Replicate, Perplexity, xAI, Brevo, Airtable, Figma,
+     Bitbucket, Dropbox, Grafana Cloud, Telegram and Azure SAS signatures.
+  9  A private key block that is cut short (head, ^C, a file that only mentions BEGIN PRIVATE KEY) ends at
+     the first line that is not key text, and every new prompt or command starts clean. Before, it hid up
+     to 3000 following lines.
+  10 Hostname sources: /proc/sys/kernel/hostname, $HOST, the hostnamectl pretty name (/etc/machine-info)
+     and the other names this machine has in /etc/hosts.
+  11 The hostname's domain is hidden with it (labbox.local, labbox.corp.example.com) but a file extension
+     is kept (labbox.log).
+  12 Trailing digits (labbox1, labbox01), except for common distro names (ubuntu, debian...) and versions
+     (ubuntu22.04).
+  Fewer false hits
+  - "==" is a comparison, not a label (PyJWT==2.15.0 no longer becomes PyJWT=<REDACTED>); names after a slash
+    are not labels (x86/PAT:); a maybe-secret label followed by code is left alone (key = Fernet.generate_key()).
+
 WHAT CHANGED IN v8.0.1
 ----------------------
   - --setup: pressing Enter now keeps your current level, stand-ins and ports (it used to reset

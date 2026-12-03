@@ -34,7 +34,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.0.1"
+VERSION = "8.0.2"
 
 # =============================================================================
 # Levels
@@ -45,7 +45,7 @@ VERSION = "8.0.1"
 LEVELS = ("secrets", "standard", "private", "public")
 LABELS = {"secrets": "SECRETS", "standard": "STANDARD", "private": "PRIVATE", "public": "PUBLIC"}
 LEVEL_BLURB = {
-    "secrets": "credentials only (passwords, keys, tokens, cards)",
+    "secrets": "credentials only (passwords, hashes, keys, tokens, cards) + your hostname",
     "standard": "secrets + network identity (IPs, MACs, emails, cloud ids)",
     "private": "standard + who and where (username, home paths, projects, internal hosts)",
     "public": "private + domains, remote ports, UUIDs, env values; for live streams",
@@ -220,7 +220,7 @@ class _Budget(object):
 WITHHELD = b"[safeshell: line withheld]"
 
 # ---- labels: NAME=value, name: value, "name": "value" -----------------------
-_LABEL_RX = re.compile(rb"""(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{2,80})(\\?["']?[ \t]*[:=][ \t]*\\?["']?)""")
+_LABEL_RX = re.compile(rb"""(?<![A-Za-z0-9_.\-\x80-\xff/])([A-Za-z0-9_.\-\x80-\xff]{2,80})(\\?["']?[ \t]*(?::|=(?!=))[ \t]*\\?["']?)""")
 _XML_RX = re.compile(rb"<([A-Za-z0-9_.\-]{2,40})>([^<>]{1,300})</\1>")
 _QUERY_NEXT = re.compile(rb"&[A-Za-z0-9_.\-]{1,40}=")
 _SECRET_WORDS = frozenset((
@@ -239,9 +239,19 @@ _WORDS_RX = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 
 _STRONG_WORDS = frozenset(("password", "passwd", "passphrase", "passcode", "pwd", "secret", "credential",
                            "credentials", "cred", "creds", "apikey", "authorization", "cookie", "bearer",
-                           "jwt", "psk", "dsn", "signature", "sessionid", "sessid"))
+                           "jwt", "psk", "dsn", "signature", "sessionid", "sessid",
+                           # other languages (accents are folded away before this check)
+                           "passwort", "kennwort", "wachtwoord", "contrasena", "contrasenia", "senha", "motdepasse", "mdp",
+                           "parola", "heslo", "haslo", "losenord", "salasana", "jelszo", "sifre", "sifra", "secreto",
+                           "segredo", "geheim", "geheimnis", "sekret", "lozinka", "parool", "slaptazodis",
+                           "passworter", "passwoerter", "contrasenas", "motsdepasse", "senhas", "wachtwoorden",
+                           # hashes of passwords and card security codes
+                           "ntlm", "nthash", "lmhash", "ntlmhash", "pwhash", "cvv", "cvv2", "cvc", "cvc2", "cardnumber", "cardnum", "ccnum"))
 _STRONG_SUFFIX = ("password", "passwd", "passphrase", "passcode", "secret", "secretkey", "apikey", "privatekey",
-                  "accesskey", "authkey", "signingkey", "pwd", "psk", "credentials", "credential", "sessionid", "sessid")
+                  "accesskey", "authkey", "signingkey", "pwd", "psk", "credentials", "credential", "sessionid", "sessid",
+                  "passwort", "kennwort", "wachtwoord", "contrasena", "motdepasse", "palavrapasse", "senha", "geheimnis",
+                  "ntlmhash", "nthash", "lmhash", "pwhash", "cardnumber", "ccnumber", "creditcard", "cvv", "cvc")
+_FOLD = {ord("ł"): "l", ord("Ł"): "L", ord("ø"): "o", ord("Ø"): "O", ord("đ"): "d", ord("ß"): "ss", ord("æ"): "ae", ord("œ"): "oe"}
 _WEAK_WORDS = frozenset(("pass", "pw", "auth", "key", "keys", "token", "tokens", "secrets", "passwords", "passwds",
                          "otp", "sid", "pat", "cookies", "creds"))
 
@@ -249,7 +259,10 @@ _WEAK_WORDS = frozenset(("pass", "pw", "auth", "key", "keys", "token", "tokens",
 @lru_cache(maxsize=4096)
 def _key_strength(key):
     """0 = not a secret-looking label, 1 = maybe (look at the value), 2 = surely."""
-    k = key.decode("ascii", "ignore")
+    k = key.decode("utf-8", "ignore")
+    if not k.isascii():                  # Passwörter, contraseña, hasło -> Passworter, contrasena, haslo
+        k = "".join(c for c in unicodedata.normalize("NFKD", k.translate(_FOLD)) if not unicodedata.combining(c))
+        k = k.encode("ascii", "ignore").decode()
     if k in ("PWD", "OLDPWD"):          # the current-directory variable, not a password
         return 0
     if "." in k and k.rsplit(".", 1)[1].lower() in _FILEISH:
@@ -283,7 +296,18 @@ successful denied accepted expired valid prompt confirm changed unchanged update
 authentication authenticated authorized unauthorized forbidden mismatch matched""".split())
 _SCHEMES = frozenset(("basic", "bearer", "digest", "negotiate", "ntlm", "token", "apikey", "aws4-hmac-sha256"))
 _DESCRIPTOR = frozenset("name policy type file path count length expiry expires ttl enabled version store manager ref url uri field label prompt strength rotation age min max required status mode provider source format algorithm lifetime hint".split())
+_CODEISH = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\(?\)?$")
 _VAL_FIRST = re.compile(rb"""^[^\s"';&,]+""")
+
+
+def _vkey(val):
+    """The part of a hidden value that identifies it: a quoted value whole, otherwise its first word.
+    (A label hides the rest of the line, but 'pw=abc more words' and 'pw=abc' are the same password.)"""
+    v = val.strip()
+    if v[:1] in (b'"', b"'"):
+        return v.strip(b"\"'")
+    m = _VAL_FIRST.match(v)
+    return m.group(0).strip(b"()[]{}<>,.") if m else v
 
 
 def _hide_value(strength, val):
@@ -305,6 +329,8 @@ def _hide_value(strength, val):
         return not (v.isdigit() and len(v) <= 2)
     if v.startswith("-"):
         return False                     # the next command-line flag, not a value
+    if _CODEISH.match(v) or re.search(r"\w\(", v):
+        return False                     # key = Fernet.generate_key()  /  auth = get_auth(x)
     if v.isdigit() or len(v) < 6:
         return False
     has_digit = any(ch.isdigit() for ch in v)
@@ -343,6 +369,44 @@ _vendor(rb"\bgsk_[A-Za-z0-9]{30,}\b")                                           
 _vendor(rb"\bhv[sbr]\.[A-Za-z0-9_\-]{20,}")                                            # HashiCorp Vault
 _vendor(rb"\bdckr_pat_[A-Za-z0-9_\-]{20,}")                                            # Docker
 _vendor(rb"\bshp(?:at|ss|ca|pa)_[0-9a-f]{32}\b")                                       # Shopify
+_vendor(rb"\bntn_[A-Za-z0-9]{30,}\b")                                                  # Notion
+_vendor(rb"\bsecret_[A-Za-z0-9]{43}\b")                                                # Notion (older)
+_vendor(rb"\blin_(?:api|oauth)_[A-Za-z0-9]{30,}\b")                                    # Linear
+_vendor(rb"\bpat-(?:na|eu)\d{1,2}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")   # HubSpot
+_vendor(rb"\bsntry[su]_[A-Za-z0-9+/=_\-]{20,}")                                         # Sentry
+_vendor(rb"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_\-.]{20,}")                             # PlanetScale
+_vendor(rb"\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}\b")                                        # Postman
+_vendor(rb"\bdapi[0-9a-f]{32}\b")                                                      # Databricks
+_vendor(rb"\bATATT3[A-Za-z0-9_\-=]{50,}")                                               # Atlassian
+_vendor(rb"\bsbp_[0-9a-f]{40}\b")                                                      # Supabase
+_vendor(rb"\b[0-9a-f]{32}-us\d{1,2}\b")                                                # Mailchimp
+_vendor(rb"\bdp\.(?:pt|st|ct|sa|scim)\.[A-Za-z0-9]{40,}")                               # Doppler
+_vendor(rb"\bpul-[0-9a-f]{40}\b")                                                      # Pulumi
+_vendor(rb"\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_\-]{60,}")                           # Terraform Cloud
+_vendor(rb"\bNR(?:AK|II|JS)-[A-Z0-9]{27}\b")                                           # New Relic
+_vendor(rb"\br8_[A-Za-z0-9]{37}\b")                                                    # Replicate
+_vendor(rb"\bpplx-[A-Za-z0-9]{40,}")                                                    # Perplexity
+_vendor(rb"\bxai-[A-Za-z0-9]{60,}")                                                     # xAI
+_vendor(rb"\bxkeysib-[0-9a-f]{64}-[A-Za-z0-9]{16}\b")                                  # Brevo
+_vendor(rb"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b")                                      # Airtable
+_vendor(rb"\bfigd_[A-Za-z0-9_\-]{30,}")                                                 # Figma
+_vendor(rb"\bATBB[A-Za-z0-9_=.\-]{30,}")                                                # Bitbucket
+_vendor(rb"\bsl\.[A-Za-z0-9_\-]{130,}")                                                # Dropbox
+_vendor(rb"\bglc_[A-Za-z0-9+/=]{30,}")                                                  # Grafana Cloud
+_vendor(rb"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b")                                         # Telegram bot token
+_vendor(rb"(?i)(?<=[?&;]sig=)[A-Za-z0-9%+/=_\-]{20,}", b"<KEY>")                          # Azure SAS signature
+# Windows LM:NT hash pair (pwdump / secretsdump: user:rid:LM:NT:::)
+_vendor(rb"(?<![0-9A-Za-z])[0-9a-fA-F]{32}:[0-9a-fA-F]{32}(?![0-9A-Za-z])", b"<HASH>")
+# password hashes (shadow files, htpasswd, LDAP, Django, WordPress): all levels
+_B64 = rb"[./A-Za-z0-9]"
+_vendor(rb"(?<![\w$])\$[156]\$(?:rounds=\d+\$)?" + _B64 + rb"{1,16}\$" + _B64 + rb"{22,}", b"<HASH>")        # md5/sha256/sha512-crypt
+_vendor(rb"(?<![\w$])\$2[abxy]?\$\d{2}\$" + _B64 + rb"{53}", b"<HASH>")                                    # bcrypt
+_vendor(rb"(?<![\w$])\$y\$[./A-Za-z0-9]+\$" + _B64 + rb"+\$" + _B64 + rb"{20,}", b"<HASH>")                 # yescrypt
+_vendor(rb"(?<![\w$])\$apr1\$" + _B64 + rb"{1,8}\$" + _B64 + rb"{22}", b"<HASH>")                           # htpasswd
+_vendor(rb"(?<![\w$])\$argon2(?:id|i|d)\$[^\s:\"']{20,}", b"<HASH>")
+_vendor(rb"(?<![\w$])(?:\$pbkdf2[-a-z0-9]*|pbkdf2_sha\d+)\$\d+\$[./A-Za-z0-9+=]+\$[./A-Za-z0-9+=]+", b"<HASH>")   # passlib / Django
+_vendor(rb"(?<![\w$])\$[PH]\$" + _B64 + rb"{30,}", b"<HASH>")                                              # phpass (WordPress)
+_vendor(rb"\{(?:SSHA512|SSHA|SHA512|SHA256|SHA|CRYPT|MD5)\}[A-Za-z0-9+/=]{20,}", b"<HASH>")                 # LDAP
 _vendor(rb"\bglsa_[A-Za-z0-9]{20,}_[0-9a-f]{8}\b")                                     # Grafana
 _vendor(rb"\bkey-[0-9a-f]{32}\b")                                                      # Mailgun
 _vendor(rb"\b[0-9]{8,10}:[A-Za-z0-9_\-]{35}\b")                                        # Telegram bot
@@ -353,8 +417,8 @@ VENDOR = _V
 
 # ---- credentials inside URLs -------------------------------------------------
 _URL_CRED = [
-    (re.compile(rb"(?i)((?:postgres|postgresql|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|kafka)://)[^/\s:@]{0,80}:[^/\s@]{1,200}@"), rb"\1<URL_CRED>@"),
-    (re.compile(rb"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{1,20}://)[^/\s:@]{1,80}:[^/\s@]{1,200}@"), rb"\1<URL_CRED>@"),
+    re.compile(rb"(?i)((?:postgres|postgresql|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|kafka)://)([^/\s:@]{0,80}:[^/\s@]{1,200})@"),
+    re.compile(rb"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{1,20}://)([^/\s:@]{1,80}:[^/\s@]{1,200})@"),
 ]
 
 # ---- passwords given on a command line (they show up in `ps`, in history...) --
@@ -366,25 +430,32 @@ def _cmd(name, pattern, group, flags=0):
     _CMD.append((name, re.compile(pattern, flags), group))
 
 
-_cmd("flag", rb"(?<![\w-])--?" + _FLAGS + rb"(?![\w-])(?:[ \t]+|=)(?!-)([^\s\"']+)", 1, re.I)
-_cmd("sshpass", rb"\bsshpass\b[^\n|;&]*?\s-p\s*([^\s]+)", 1)
-_cmd("mysql", rb"\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p([^\s]+)", 1)
-_cmd("docker-login", rb"\bdocker\s+login\b[^\n|;&]*?\s-p\s+([^\s]+)", 1)
-_cmd("redis-cli", rb"\bredis-cli\b[^\n|;&]*?\s-a\s+([^\s]+)", 1)
-_cmd("ldap", rb"\bldap\w+\b[^\n|;&]*?\s-w\s+([^\s]+)", 1)
-_cmd("unzip", rb"\b(?:unzip|zip)\b[^\n|;&]*?\s-P\s*([^\s]+)", 1)
-_cmd("7z", rb"\b(?:7z|7za|7zr|rar)\b[^\n|;&]*?\s-p([^\s]+)", 1)
-_cmd("openssl", rb"(?<![\w-])-pass(?:in|out)?\s+pass:([^\s]+)", 1)
-_cmd("smbclient", rb"\bsmbclient\b[^\n|;&]*?\s-U\s*[^\s%]+%([^\s]+)", 1)
-_cmd("curl-user", rb"(?<![\w-])(?:-u|--user|--proxy-user)(?:[ \t]+|=)[^\s:\"']+:([^\s\"']+)", 1)
-_cmd("mongo", rb"\bmongo(?:sh)?\b[^\n|;&]*?\s-p\s+([^\s]+)", 1)
+_Q = rb"""('[^'\n]*'|"[^"\n]*"|[^\s"']+)"""          # one value: 'quoted with spaces', "quoted", or a bare word
+_QS = rb"""('[^'\n]*'|"[^"\n]*"|[^\s]+)"""
+_NOVAR = rb"""(?!\$[\w{(]|"\$[\w{(])"""                    # $PASSWORD is a reference, not the secret itself
+_cmd("flag", rb"(?<![\w-])--?" + _FLAGS + rb"(?![\w-])(?:[ \t]+|=)(?!-)" + _NOVAR + _Q, 1, re.I)
+_cmd("sshpass", rb"\bsshpass\b[^\n|;&]*?\s-p\s*" + _NOVAR + _QS, 1)
+_cmd("mysql", rb"\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p" + _NOVAR + _QS, 1)
+_cmd("docker-login", rb"\bdocker\s+login\b[^\n|;&]*?\s-p\s+" + _NOVAR + _QS, 1)
+_cmd("redis-cli", rb"\bredis-cli\b[^\n|;&]*?\s-a\s+" + _NOVAR + _QS, 1)
+_cmd("ldap", rb"\bldap\w+\b[^\n|;&]*?\s-w\s+" + _NOVAR + _QS, 1)
+_cmd("unzip", rb"\b(?:unzip|zip)\b[^\n|;&]*?\s-P\s*" + _NOVAR + _QS, 1)
+_cmd("7z", rb"\b(?:7z|7za|7zr|rar)\b[^\n|;&]*?\s-p" + _NOVAR + _QS, 1)
+_cmd("openssl", rb"(?<![\w-])-pass(?:in|out)?\s+pass:" + _NOVAR + _QS, 1)
+_cmd("smbclient", rb"\bsmbclient\b[^\n|;&]*?\s-U\s*[^\s%]+%" + _NOVAR + _QS, 1)
+_cmd("curl-user", rb"(?<![\w-])(?:-u|--user|--proxy-user)(?:[ \t]+|=)[^\s:\"']+:" + _NOVAR + _Q, 1)
+_cmd("mongo", rb"\bmongo(?:sh)?\b[^\n|;&]*?\s-p\s+" + _NOVAR + _QS, 1)
 _cmd("vault", rb"\bvault\s+login\s+(?:-\S+\s+)*([A-Za-z0-9._\-]{8,})", 1)
-_cmd("htpasswd", rb"\bhtpasswd\b[^\n|;&]*?\s-[A-Za-z]*b[A-Za-z]*\s+\S+\s+\S+\s+([^\s]+)", 1)
-_cmd("ssh-keygen", rb"\bssh-keygen\b[^\n|;&]*?\s-[PN]\s+([^\s]+)", 1)
-_cmd("nmcli", rb"\bnmcli\b[^\n|;&]*?\bpassword\s+([^\s]+)", 1)
-_cmd("aws-set", rb"\bconfigure\s+set\s+\S*(?:secret|token|key)\S*\s+([^\s]+)", 1, re.I)
-_cmd("netrc", rb"\blogin\s+\S+\s+password\s+([^\s]+)", 1)
+_cmd("htpasswd", rb"\bhtpasswd\b[^\n|;&]*?\s-[A-Za-z]*b[A-Za-z]*\s+\S+\s+\S+\s+" + _NOVAR + _QS, 1)
+_cmd("ssh-keygen", rb"\bssh-keygen\b[^\n|;&]*?\s-[PN]\s+" + _NOVAR + _QS, 1)
+_cmd("nmcli", rb"\bnmcli\b[^\n|;&]*?\bpassword\s+" + _NOVAR + _QS, 1)
+_cmd("aws-set", rb"\bconfigure\s+set\s+\S*(?:secret|token|key)\S*\s+" + _NOVAR + _QS, 1, re.I)
+_cmd("netrc", rb"\blogin\s+\S+\s+password\s+" + _NOVAR + _QS, 1)
 _cmd("netrc-line", rb"^[ \t]*password[ \t]+([^\s]+)[ \t]*$", 1, re.I)
+# ~/.pgpass: host:port:database:user:password  (exactly five fields; a colon inside the password is written \:)
+_cmd("pgpass", rb"^(?:(?=[A-Za-z0-9_.\-]{0,253}[A-Za-z.])[A-Za-z0-9_.\-]{1,253}|\*):(?:\d{1,5}|\*):[^\s:]{1,128}:[^\s:]{1,128}:((?:[^\s:\\]|\\.){1,200})$", 1)
+# multi-word labels in other languages (single-word ones such as Passwort: are handled as labels)
+_cmd("intl-label", rb"(?i)\b(?:mot de passe|palavra[- ]passe|contrase[\xc3][\xb1]a|nouveau mot de passe)[ \t]*[:=][ \t]*" + _NOVAR + rb"([^\s][^\n]*?)[ \t]*$", 1)
 _cmd("prose-key", rb"\b(?:api[ _-]?key|access[ _-]?(?:key|token)|private[ _-]?key|auth(?:entication)?[ _-]?token|secret[ _-]?key)\s+(?:is|was|=)\s+(?!not\b|missing\b|required\b|invalid\b)([A-Za-z0-9_\-+/=.]{8,})", 1, re.I)
 _cmd("prose", rb"\b(?:password|passphrase|passcode|secret|token)\s+(?:is|was)\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b)([^\s,;.]+)", 1, re.I)
 CMD_RULES = _CMD
@@ -401,20 +472,39 @@ MAC_RX = re.compile(rb"(?i)(?<![0-9a-f:\-])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![
 MAC_LOG_RX = re.compile(rb"(?i)(?<![0-9a-f:\-])(?:[0-9a-f]{2}:){11,13}[0-9a-f]{2}(?![0-9a-f:\-])")   # iptables/nft log: dst+src(+type)
 MAC_DOT_RX = re.compile(rb"(?i)(?<![0-9a-f.])[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(?![0-9a-f.])")
 EMAIL_RX = re.compile(rb"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63}){1,6}(?![A-Za-z0-9\-])")
-CLOUD_RX = [
-    (re.compile(rb"\bec2-\d{1,3}(?:-\d{1,3}){3}\.[A-Za-z0-9.\-]{1,80}\.amazonaws\.com\b"), b"<HOST>"),
-    (re.compile(rb"\bip-\d{1,3}(?:-\d{1,3}){3}\b"), b"<HOST>"),
-    (re.compile(rb"\bi-(?:[0-9a-f]{17}|[0-9a-f]{8})\b"), b"<ID>"),
-    (re.compile(rb"(arn:aws[a-z\-]{0,10}:[a-z0-9\-]{0,40}:[a-z0-9\-]{0,40}:)\d{12}(?=:)"), rb"\1<ACCOUNT>"),
+CLOUD_RX = [          # (pattern, placeholder kind, group to hide: 0 = the whole match)
+    (re.compile(rb"\bec2-\d{1,3}(?:-\d{1,3}){3}\.[A-Za-z0-9.\-]{1,80}\.amazonaws\.com\b"), b"HOST", 0),
+    (re.compile(rb"\bip-\d{1,3}(?:-\d{1,3}){3}\b"), b"HOST", 0),
+    (re.compile(rb"\bi-(?:[0-9a-f]{17}|[0-9a-f]{8})\b"), b"ID", 0),
+    (re.compile(rb"(arn:aws[a-z\-]{0,10}:[a-z0-9\-]{0,40}:[a-z0-9\-]{0,40}:)(\d{12})(?=:)"), b"ACCOUNT", 2),
 ]
+_NOT_CARD = re.compile(rb"(?i)\b(?:id|ids|order|ref|reference|invoice|serial|tracking|ticket|txn|transaction|isbn|imei|phone|tel|sku|timestamp|ts|epoch|size|bytes|inode|pid|nonce|seq|offset)\W*[:=#]?\s*$")
+_CARD_LINE = re.compile(rb"(?i)\b(?:card|cvv2?|cvc2?|expir\w*|exp_?(?:month|year|date)|cardholder|card_?holder|visa|master\s?card|amex|pan)\b")
+
+
+def _card_network(d):
+    """A bare run of digits that is the right length for a real card network (Visa, Mastercard,
+    Amex, Discover, Diners, JCB, UnionPay). With the Luhn check this is a very rare accident."""
+    n = len(d)
+    if d[:1] == b"4" and n in (13, 16, 19):
+        return True
+    if n == 16 and (d[:2] in (b"51", b"52", b"53", b"54", b"55") or 2221 <= int(d[:4]) <= 2720):
+        return True
+    if n == 15 and d[:2] in (b"34", b"37"):
+        return True
+    if n in (16, 17, 18, 19) and (d[:4] == b"6011" or d[:2] == b"65" or 644 <= int(d[:3]) <= 649 or d[:2] == b"62" or 3528 <= int(d[:4]) <= 3589):
+        return True
+    return n == 14 and (d[:2] in (b"36", b"38") or 300 <= int(d[:3]) <= 305)
+
+
 _CARD_CTX = re.compile(rb"(?i)(?:card|cc|visa|master\s?card|amex|pan|payment|cvv|credit|debit)\W*(?:no|num|number)?\W*$")
 _CARD_RX = re.compile(rb"(?<![\d\-.])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{4,5}|\d{13,19})(?![\d\-]|\.\d)")
 
 # ---- who and where (private and up) --------------------------------------------
-HOME_RX = [
-    re.compile(rb"(/home)/(?!<USER>)[^/\s:]+"), re.compile(rb"(/Users)/(?!<USER>)[^/\s:]+"),
-    re.compile(rb"(/var/home)/(?!<USER>)[^/\s:]+"),
-    re.compile(rb"(?i)([A-Za-z]:\\Users\\)[^\\\s]+"),
+HOME_RX = [          # group 2 is the user name; the slash after the folder stays
+    re.compile(rb"(/home/)(?!<USER)([^/\s:]+)"), re.compile(rb"(/Users/)(?!<USER)([^/\s:]+)"),
+    re.compile(rb"(/var/home/)(?!<USER)([^/\s:]+)"),
+    re.compile(rb"(?i)([A-Za-z]:\\Users\\)([^\\\s]+)"),
 ]
 ROOTHOME_RX = re.compile(rb"(?<![\w.])/root\b")
 INTERNAL_RX = re.compile(
@@ -454,9 +544,9 @@ _PORT_URL = re.compile(rb"(://(?:[^/\s@]*@)?(?:\[[^\]\s]*\]|[^/\s@:\]]+):)(\d{2,
 _PORT_HOSTPORT = re.compile(rb"(?<![\w.:/%-])((?:[A-Za-z_][\w.-]*|<[A-Z_]+(?:-\d+)?>|\d{1,3}(?:\.\d{1,3}){3}(?:%\w+)?|\*|\[[0-9A-Fa-f:.%\w]*\])):(\d{2,5})(?![\w:])")
 _PORT_MAP = re.compile(rb"(?:(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}|<IP(?:-\d+)?>|\*|\[[^\]\s]*\]):)?(\d{2,5}):(\d{2,5})(?:/(?:tcp|udp))?(?![\w:.])")
 _PORT_NUM = re.compile(rb"(?<![\d.])\d{2,5}(?![\d.])")
-PORT_RX = re.compile(rb"(<(?:IP|IPV6|DOMAIN|INTERNAL_HOST|HOST)(?:-\d+)?>):\d{2,5}\b")
+PORT_RX = re.compile(rb"(<(?:IP|IPV6|DOMAIN|INTERNAL_HOST|HOST)(?:-\d+)?>):(\d{2,5})\b")
 # what you searched for or asked: access logs print it in the URL
-QUERY_RX = re.compile(rb"(?i)([?&](?:q|query|search|prompt|keywords?|term|text|message|question)=)[^&\s\"'#]+")
+QUERY_RX = re.compile(rb"(?i)([?&](?:q|query|search|prompt|keywords?|term|text|message|question)=)([^&\s\"'#]+)")
 UUID_RX = re.compile(rb"(?i)(?<![0-9a-f\-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f\-])")
 
 # ---- generic random-looking strings -------------------------------------------
@@ -595,13 +685,29 @@ def _secret_variants(value):
     return [v for v in out if len(v) >= 6]
 
 
-def _name_context_rx(names):
+_GENERIC_HOSTS = frozenset("""ubuntu debian fedora centos rocky alma almalinux alpine arch archlinux kali mint raspberrypi localhost host
+server node docker linux user vagrant default workstation desktop laptop macbook ip""".split())
+_HOST_EXT = _FILEISH | frozenset("""pid sock db key pem crt cer csr tar tgz zip lock tmp swp out err cast png jpg gif svg pdf csv sql lua rb pl go rs
+c h cpp java class jar whl deb rpm img iso bin dat cache sample example template backup new tpl j2 env 0 1 2 3 4 5 6 7 8 9""".split())
+
+
+def _name_context_rx(names, host=False):
     """Names of 4+ letters are hidden as whole words. Very short ones (vm, pi, bob)
-    only where they look like a name: user@vm, /home/bob/, vm:~$ ... not in prose."""
+    only where they look like a name: user@vm, /home/bob/, vm:~$ ... not in prose.
+    host=True (the machine's own name) also takes a few trailing digits (labbox1) and the
+    domain after it (labbox.example.com, labbox.local), but not a file extension (labbox.log)."""
     longn = sorted(set(n for n in names if len(n) >= 4), key=len, reverse=True)
     shortn = sorted(set(n for n in names if len(n) < 4), key=len, reverse=True)
     alts = []
-    if longn:
+    if longn and host:
+        plain = [n for n in longn if n.lower() in _GENERIC_HOSTS]
+        rest = [n for n in longn if n.lower() not in _GENERIC_HOSTS]
+        sfx = rb"(?P<sfx>(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)"
+        if rest:
+            alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in rest) + rb")(?P<dig>\d{1,3})?" + sfx + rb"(?![A-Za-z0-9])")
+        if plain:                                         # ubuntu, debian...: also common words, so no digits
+            alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in plain) + rb")(?![A-Za-z0-9])")
+    elif longn:
         alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in longn) + rb")(?![A-Za-z0-9])")
     if shortn:
         sh = b"|".join(re.escape(n.encode()) for n in shortn)
@@ -619,7 +725,7 @@ def system_hostnames():
         names.add(full.split(".")[0])
     except OSError:
         pass
-    for path in ("/etc/hostname", "/etc/HOSTNAME"):
+    for path in ("/etc/hostname", "/etc/HOSTNAME", "/proc/sys/kernel/hostname"):
         try:
             with open(path) as f:
                 v = f.readline().strip()
@@ -627,11 +733,33 @@ def system_hostnames():
             names.add(v.split(".")[0])
         except OSError:
             pass
-    v = os.environ.get("HOSTNAME", "").strip()
-    if v:
-        names.add(v)
-        names.add(v.split(".")[0])
-    return sorted(n for n in names if len(n) >= 2 and n.lower() not in ("localhost", "localhost.localdomain"))
+    for var in ("HOSTNAME", "HOST"):
+        v = os.environ.get(var, "").strip()
+        if v:
+            names.add(v)
+            names.add(v.split(".")[0])
+    try:                                                   # hostnamectl's pretty name: PRETTY_HOSTNAME="Alice's Laptop"
+        with open("/etc/machine-info") as f:
+            for line in f:
+                if line.startswith(("PRETTY_HOSTNAME=", "HOSTNAME=")):
+                    v = line.split("=", 1)[1].strip().strip("\"'")
+                    if v:
+                        names.add(v)
+    except OSError:
+        pass
+    try:                                                   # other names this machine answers to, from /etc/hosts
+        own = set(n.lower() for n in names if n)
+        with open("/etc/hosts") as f:
+            for line in f:
+                parts = line.split("#")[0].split()
+                if len(parts) >= 2 and own & set(p.lower() for p in parts[1:]):
+                    for p in parts[1:]:
+                        names.add(p)
+                        names.add(p.split(".")[0])
+    except OSError:
+        pass
+    skip = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback", "ip6-allnodes", "ip6-allrouters", "broadcasthost")
+    return sorted(n for n in names if len(n) >= 2 and n.lower() not in skip and not n.lower().startswith("ip6-"))
 
 
 def current_usernames():
@@ -671,19 +799,27 @@ class Engine(object):
             except ValueError:
                 pass
         self.in_block = 0
+        self._block_n = 0
+        self._blk_prev, self._blk_tail = 0, False
+        self._block_ph = b"<SSH_KEY>"
         self.carry = False
+        self._bs = None                      # inside a hidden YAML block scalar: [indent of the key, lines hidden]
+        self._bs_ph = b"<REDACTED>"
+        self._bs_n = 0
+        self._nv = 0                         # "- name: DB_PASSWORD" seen: the next "value:" line is the secret
         self.in_cert = False
         self.learned = []
         self.registered = []
         self._dirty = False
         self._mark = (b"\x1e" + nonce.encode() + b"\x1e") if nonce else None
         self.names_rx = _names_regex(known)
+        self._origin = {}
         self.secret_rx = None
         self.set_secrets(secrets)
         hn = system_hostnames() if hostnames is None else list(hostnames)
         self.host_rx = None
         if hn:
-            self.host_rx = _name_context_rx(hn)
+            self.host_rx = _name_context_rx(hn, host=True)
         un = current_usernames() if usernames is None else list(usernames)
         self.user_rx = None
         if un and self.rank >= 3:
@@ -702,19 +838,39 @@ class Engine(object):
         self._rebuild()
 
     # -- helpers --------------------------------------------------------------------
-    def _ph(self, kind, value, stat):
-        """The text that replaces a hidden value. With aliases on, the same value
-        always gets the same number (<IP-1>, <IP-2>...) so a viewer can follow
-        'this host talks to that host' without seeing the real addresses."""
-        self.stats[stat] += 1
+    _CASE_BLIND = frozenset((b"IP", b"IPV6", b"MAC", b"EMAIL", b"DOMAIN", b"INTERNAL_HOST", b"KNOWN", b"USER", b"HOST", b"UUID",
+                             b"ID", b"QUERY"))
+
+    def _ph(self, kind, value, stat="secrets"):
+        """The text that replaces a hidden value. With aliases on, EVERY kind of hidden
+        thing (secrets, hashes, keys, addresses, names...) is numbered: the same value
+        always gets the same number (<IP-1>, <REDACTED-2>...) so a viewer can follow
+        'this host talks to that host' without seeing the real thing. Only the hostname
+        of the machine you are on stays a plain <HOST>."""
+        if stat:
+            self.stats[stat] += 1
         if not self.aliases:
             return b"<" + kind + b">"
-        key = (kind, value.lower())
+        if kind in self._CASE_BLIND:
+            value = value.lower()
+        if kind == b"KNOWN":
+            value = re.sub(rb"[-_. ]", b"", value)         # client-acme, ClientAcme, client_acme are one name
+        key = (kind, bytes(value))
         n = self._amap.get(key)
         if n is None:
             n = self._acount[kind] = self._acount.get(kind, 0) + 1
+            if len(self._amap) > 50000:                    # long sessions: forget old values, never reuse a number
+                self._amap.clear()
             self._amap[key] = n
         return b"<" + kind + b"-" + str(n).encode() + b">"
+
+    def _subk(self, key, rx, kind, body, stat=None, group=0):
+        """Replace every match of rx (or just one group of it) with a numbered stand-in of this kind."""
+        def fn(m):
+            if group:
+                return m.group(0)[:m.start(group) - m.start()] + self._ph(kind, m.group(group), stat or key) + m.group(0)[m.end(group) - m.start():]
+            return self._ph(kind, m.group(0), stat or key)
+        return rx.sub(fn, body)
 
     def _keep(self, addr):
         if not self.keep:
@@ -724,6 +880,21 @@ class Engine(object):
         except ValueError:
             return False
         return any(ip in net for net in self.keep if net.version == ip.version)
+
+    def _host_sub(self, m):
+        gi = m.re.groupindex
+        dig = m.group("dig") if "dig" in gi else None
+        sfx = (m.group("sfx") if "sfx" in gi else None) or b""
+        labels = sfx.split(b".")[1:] if sfx else []
+        if m.start() and m.string[m.start() - 1:m.start()] == b".":      # a middle label of someone else's domain
+            return b"<HOST>" + (dig or b"") + sfx
+        if dig and labels and labels[0].isdigit():                       # ubuntu22.04, labbox1.5: a version, leave it
+            return m.group(0)
+        tail = []
+        while labels and (labels[-1].decode("ascii", "ignore").lower() in _HOST_EXT or labels[-1].isdigit()):
+            tail.insert(0, labels.pop())
+        self.stats["hostname"] += 1
+        return b"<HOST>" + (b"." + b".".join(tail) if tail else b"")
 
     def _sub(self, key, rx, rep, body):
         body, n = rx.subn(rep, body)
@@ -740,18 +911,18 @@ class Engine(object):
             return body
         host = b"<HOST>"
         if self.secret_rx is not None:
-            body = self._sub("secrets", self.secret_rx, b"<REDACTED>", body)
+            body = self.secret_rx.sub(lambda m: self._ph(b"REDACTED", self._origin.get(m.group(0), m.group(0)), "secrets"), body)
         if self.host_rx is not None:
-            body = self._sub("hostname", self.host_rx, host, body)
-        if self.names_rx is not None:
-            body = self._sub("names", self.names_rx, b"<KNOWN>", body)
+            body = self.host_rx.sub(self._host_sub, body)
+        if self.names_rx is not None and self.rank >= 2:      # level 1 = secrets + hostname only
+            body = self._subk("names", self.names_rx, b"KNOWN", body)
         if self.user_rx is not None:
-            body = self._sub("private", self.user_rx, b"<USER>", body)
+            body = self._subk("private", self.user_rx, b"USER", body)
         if not prompt:
             for rx, rep in VENDOR:
                 body = rx.sub(lambda m, rep=rep: self._vend(m, rep), body)
-            for rx, rep in _URL_CRED:
-                body = self._sub("secrets", rx, rep, body)
+            for rx in _URL_CRED:
+                body = self._subk("secrets", rx, b"URL_CRED", body, group=2)
             body = self._labels(body)
             for _name, rx, grp in CMD_RULES:
                 body = self._cmd_rule(rx, grp, body)
@@ -806,12 +977,22 @@ class Engine(object):
             st = _key_strength(m.group(1))
             if st and _hide_value(st, m.group(2)):
                 self._learn(m.group(2))
-                self.stats["secrets"] += 1
-                return b"<" + m.group(1) + b">&lt;REDACTED&gt;</" + m.group(1) + b">"
+                return b"<" + m.group(1) + b">&lt;" + self._ph(b"REDACTED", m.group(2), "secrets")[1:-1] + b"&gt;</" + m.group(1) + b">"
             return m.group(0)
         return _XML_RX.sub(fix, body) if b"</" in body else body
 
+    def _nv_inline(self, body):
+        def fix(m):
+            if _key_strength(m.group(2)) < 2:
+                return m.group(0)
+            v = m.group(4).strip(b"\"'")
+            if not v:
+                return m.group(0)
+            return m.group(1) + m.group(2) + m.group(3) + self._ph(b"REDACTED", _vkey(m.group(4)), "secrets")
+        return _NV_INLINE.sub(fix, body) if b"value" in body.lower() else body
+
     def _labels(self, body):
+        body = self._nv_inline(body)
         body = self._xml(body)
         if b"=" not in body and b":" not in body:
             return body
@@ -845,13 +1026,12 @@ class Engine(object):
                 continue
             self._learn(val)
             out.append(body[last:vs])
-            out.append(b"<REDACTED>")
+            out.append(self._ph(b"REDACTED", _vkey(val), "secrets"))
             last = ve
             n += 1
         if not n:
             return body
         out.append(body[last:])
-        self.stats["secrets"] += n
         return b"".join(out)
 
     # a value that was caught once is hidden everywhere it shows up afterwards
@@ -873,25 +1053,26 @@ class Engine(object):
         g = m.group(0)
         if len(g) >= 12:
             self._learn(g)
-        self.stats["secrets"] += 1
-        return rep
+        return self._ph(rep[1:-1], g, "secrets")
 
     def _rebuild(self):
         self._dirty = False
         vals = list(self.registered) + list(self.learned)
         variants = []
+        self._origin = {}
         for v in vals:
-            variants.extend(_secret_variants(v))
+            for x in _secret_variants(v):
+                variants.append(x)
+                self._origin.setdefault(x, v)
         variants = sorted(set(variants), key=len, reverse=True)[:2000]
         self.secret_rx = re.compile(b"|".join(re.escape(v) for v in variants)) if variants else None
 
     def _cmd_rule(self, rx, grp, body):
         def fix(m):
             s, e = m.start(grp) - m.start(), m.end(grp) - m.start()
-            self.stats["secrets"] += 1
             g = m.group(0)
             self._learn(g[s:e])
-            return g[:s] + b"<REDACTED>" + g[e:]
+            return g[:s] + self._ph(b"REDACTED", _vkey(g[s:e]), "secrets") + g[e:]
         return rx.sub(fix, body)
 
     def _cards(self, body):
@@ -899,8 +1080,10 @@ class Engine(object):
             s = re.sub(rb"\D", b"", m.group(0))
             if not 13 <= len(s) <= 19:
                 return m.group(0)
-            if s == m.group(0).strip() and not _CARD_CTX.search(body[max(0, m.start() - 40):m.start()]):
-                return m.group(0)         # a bare long number (order id, byte count) is not a card
+            if s == m.group(0).strip():
+                before = body[max(0, m.start() - 40):m.start()]
+                if _NOT_CARD.search(before) or not (_CARD_CTX.search(before) or _CARD_LINE.search(body) or _card_network(s)):
+                    return m.group(0)     # a bare long number (order id, byte count) is not a card
             total, alt = 0, False
             for ch in reversed(s):
                 d = ch - 48
@@ -911,16 +1094,15 @@ class Engine(object):
                 total += d
                 alt = not alt
             if total % 10 == 0:
-                self.stats["secrets"] += 1
-                return b"<CC>"
+                return self._ph(b"CC", s, "secrets")
             return m.group(0)
         return _CARD_RX.sub(luhn, body)
 
     # standard: network identity -------------------------------------------------------
     def _identity(self, body):
         body = EMAIL_RX.sub(lambda m: self._ph(b"EMAIL", m.group(0), "network"), body)
-        for rx, rep in CLOUD_RX:
-            body = self._sub("network", rx, rep, body)
+        for rx, kind, grp in CLOUD_RX:
+            body = self._subk("network", rx, kind, body, group=grp)
 
         def ip4(m):
             t = m.group(0)
@@ -965,9 +1147,9 @@ class Engine(object):
     # private: who and where ---------------------------------------------------------------
     def _private(self, body):
         for rx in HOME_RX:
-            body = self._sub("private", rx, rb"\1/<USER>" if rx.pattern.startswith(b"(/") else rb"\1<USER>", body)
+            body = self._subk("private", rx, b"USER", body, group=2)
         body = INTERNAL_RX.sub(lambda m: self._ph(b"INTERNAL_HOST", m.group(0), "private"), body)
-        body = QUERY_RX.sub(rb"\1<QUERY>", body)
+        body = self._subk("private", QUERY_RX, b"QUERY", body, group=2)
         return body
 
     # public: domains, ports, UUIDs ------------------------------------------------------------
@@ -994,14 +1176,13 @@ class Engine(object):
             return self._ph(b"DOMAIN", t, "public")
         body = _DOTTED_RX.sub(dom, body)
         if not self.ports:
-            body = self._sub("public", PORT_RX, rb"\1:<PORT>", body)
+            body = PORT_RX.sub(lambda m: m.group(1) + b":" + self._ph(b"PORT", m.group(2), "public"), body)
 
         def uuid(m):
             before = body[max(0, m.start() - 24):m.start()].lower()
             if before.endswith((b"uuid=", b"uuid:", b"/by-uuid/", b"uuid ")):
                 return m.group(0)
-            self.stats["public"] += 1
-            return b"<UUID>"
+            return self._ph(b"UUID", m.group(0), "public")
         body = UUID_RX.sub(uuid, body)
         return body
 
@@ -1053,12 +1234,12 @@ class Engine(object):
             return self._judge_path(core)
         txt = core.decode("ascii", "ignore")
         if len(core) >= 16 and _b64_creds(core):
-            return b"<TOKEN>"
+            return self._ph(b"TOKEN", core, None)
         if _wordy(txt) or _packagey(txt) or _alphabet_run(txt):
             return None
         if not self._piece_secret(txt, body, start):
             return None
-        return b"<TOKEN>" if len(core) < 32 else b"<LONG_STRING_REDACTED>"
+        return self._ph(b"TOKEN" if len(core) < 32 else b"LONG_STRING_REDACTED", core, None)
 
     def _piece_secret(self, txt, body=None, start=0):
         g = self.gen
@@ -1103,14 +1284,14 @@ class Engine(object):
         if (b"-" not in core and b"_" not in core and len(txt) >= max(g["mixed"], 28) and re.fullmatch(r"[A-Za-z0-9/+]+", txt)
                 and any(c.isdigit() for c in txt) and any(c.islower() for c in txt) and any(c.isupper() for c in txt)
                 and _randomness(txt.replace("/", "")) >= g["mixed_score"]):
-            return b"<TOKEN>" if len(core) < 32 else b"<LONG_STRING_REDACTED>"
+            return self._ph(b"TOKEN" if len(core) < 32 else b"LONG_STRING_REDACTED", core, None)
         pieces = core.split(b"/")
         res, hit = [], False
         for p in pieces:
             s = p.decode("ascii", "ignore")
             if len(p) >= 16 and not _wordy(s) and not any(rx.search(p) for rx in _BUILTIN_SKIP) \
                     and not (sys_path and re.fullmatch(r"[0-9a-f]+", s)) and self._piece_secret(s):
-                res.append(b"<TOKEN>" if len(p) < 32 else b"<LONG_STRING_REDACTED>")
+                res.append(self._ph(b"TOKEN" if len(p) < 32 else b"LONG_STRING_REDACTED", p, None))
                 hit = True
             else:
                 res.append(p)
@@ -1120,6 +1301,26 @@ class Engine(object):
     _LINE_RX = re.compile(rb"^(.*?)(\r?\n|\r)$", re.S)
     _BEGIN_KEY = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
     _END_KEY = re.compile(rb"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+
+    _KEY_HEADER = re.compile(rb"(?i)^(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID|Key-Id)\s*:")
+    _B64_ONLY = re.compile(rb"^[A-Za-z0-9+/=_\-]+$")
+
+    def _key_body_line(self, body):
+        """Inside a private key: is this line still part of it (base64 text, a header, a blank line)?"""
+        t = ANSI_NOISE.sub(b"", body).strip()
+        if not t or self._KEY_HEADER.match(t):
+            return True
+        if len(t) > 400 or not self._B64_ONLY.match(t):
+            return False
+        if self._blk_tail:                     # a short last line was already seen, and no END line followed
+            return False
+        if len(t) >= 20 or re.search(rb"[=+/]", t):
+            self._blk_prev = len(t)
+            return True
+        if self._blk_prev >= 40:               # the short last line of the key
+            self._blk_tail = True
+            return True
+        return False
 
     def redact_line(self, line):
         m = self._LINE_RX.match(line)
@@ -1148,23 +1349,51 @@ class Engine(object):
             self.in_cert = True
             return body
         if self.in_block:
-            self.in_block += 1
-            if self._END_KEY.search(body) or self.in_block > 3000:
+            if self._END_KEY.search(body):
                 self.in_block = 0
-            self.stats["secrets"] += 1
-            return b"<SSH_KEY>"
+                return self._block_ph
+            if self._key_body_line(body):
+                self.in_block += 1
+                if self.in_block > 3000:
+                    self.in_block = 0
+                return self._block_ph
+            self.in_block = 0                  # not key material: the block was cut short (head, ^C...). Show this line normally.
         m = self._BEGIN_KEY.search(body)
         if m:
+            self._block_n += 1
+            self._blk_prev, self._blk_tail = 0, False
+            self._block_ph = self._ph(b"SSH_KEY", b"block-%d" % self._block_n, "secrets")
             if not self._END_KEY.search(body, m.end()):
                 self.in_block = 1
-            self.stats["secrets"] += 1
-            return body[:m.start()] + b"<SSH_KEY>"
+            return body[:m.start()] + self._block_ph
         plain = ANSI_NOISE.sub(b"", body)
+        if self._bs is not None:         # lines of a `password: |` block
+            if not plain.strip():
+                return body
+            ind = len(plain) - len(plain.lstrip(b" \t"))
+            if ind > self._bs[0] and self._bs[1] < 400:
+                self._bs[1] += 1
+                return plain[:ind] + self._bs_ph
+            self._bs = None
+        mb = _BLOCK_SCALAR.match(plain)
+        if mb and _key_strength(mb.group(3)) >= 1:
+            self._bs_n += 1
+            self._bs = [len(mb.group(1)), 0]
+            self._bs_ph = self._ph(b"REDACTED", b"block-scalar-%d" % self._bs_n, "secrets")
+            return plain[:mb.start(4)] + self._bs_ph
+        if self._nv:                     # k8s / compose / JSON:  name: DB_PASSWORD  then  value: ...
+            mv = _NV_VALUE.match(plain)
+            if mv and mv.group(2).strip(b" \t\"'"):
+                self._nv = 0
+                return mv.group(1) + self._ph(b"REDACTED", _vkey(mv.group(2)), "secrets") + mv.group(3)
+            self._nv = 0 if re.search(rb"valueFrom|secretKeyRef|configMapKeyRef", plain) else self._nv - 1
+        mn = _NV_NAME.match(plain)
+        if mn and _key_strength(mn.group(1)) >= 2:
+            self._nv = 3
         if self.carry:                   # "Password:" on the line above, value on this one
             self.carry = False
             if plain.strip() and len(plain.split()) == 1 and len(plain) <= 300 and b"=" not in plain and b":" not in plain:
-                self.stats["secrets"] += 1
-                return b"<REDACTED>"
+                return self._ph(b"REDACTED", plain.strip(), "secrets")
         m2 = _EMPTY_LABEL.search(plain)
         if m2 and b":" in plain[m2.end(1):] and _key_strength(m2.group(1)) >= 2:
             self.carry = True
@@ -1181,7 +1410,7 @@ class Engine(object):
             with _Budget(self.budget):
                 m = self._BEGIN_KEY.search(body)
                 if m:
-                    return body[:m.start()] + b"<SSH_KEY>"
+                    return body[:m.start()] + self._ph(b"SSH_KEY", body[m.start():], "secrets")
                 plain = ANSI_NOISE.sub(b"", body)
                 probe = _fold(plain)
                 cleaned = self.redact(probe)
@@ -1198,7 +1427,11 @@ class Engine(object):
             self._rebuild()
 
     def reset_block(self):
+        """A new command or a new prompt: forget any half-finished multi-line secret."""
         self.in_block = 0
+        self.carry = False
+        self._bs = None
+        self._nv = 0
 
     # -- the shell prompt: keep colours, hide what is inside ----------------------------------------------
     _SPLIT_ANSI = re.compile(rb"(\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))")
@@ -1248,6 +1481,10 @@ def _fold(b):
 
 _BEGIN_PUB = re.compile(rb"-----BEGIN (?:TRUSTED )?(?:CERTIFICATE|PUBLIC KEY|X509 CRL|CERTIFICATE REQUEST)-----")
 _END_PUB = re.compile(rb"-----END (?:TRUSTED )?(?:CERTIFICATE|PUBLIC KEY|X509 CRL|CERTIFICATE REQUEST)-----")
+_BLOCK_SCALAR = re.compile(rb"""^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.\-]{2,80})\2[ \t]*:[ \t]*([|>][+-]?[0-9]?)[ \t]*(?:#.*)?$""")
+_NV_NAME = re.compile(rb"""^[ \t]*(?:-[ \t]+)?["']?(?:name|key)["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_.\-]{2,80})["']?[ \t]*,?[ \t]*$""", re.I)
+_NV_VALUE = re.compile(rb"""^([ \t]*(?:-[ \t]+)?["']?value["']?[ \t]*:[ \t]*)(.*?)([ \t]*,?[ \t]*)$""", re.I)
+_NV_INLINE = re.compile(rb"""(["']?(?:name|key)["']?[ \t]*:[ \t]*["']?)([A-Za-z0-9_.\-]{2,80})(["']?[ \t]*,[ \t]*["']?value["']?[ \t]*:[ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s,}\]]+)""", re.I)
 _EMPTY_LABEL = re.compile(rb"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{2,80})[ \t]*[:=][ \t]*$")
 _VER_BEFORE = re.compile(rb"(?:version|ver|rev|release|build|python|node|go|gcc|clang|kernel|linux|openssl|sdk|libc|v)[ =:]*$")
 _VER_OP = re.compile(rb"(?:==|>=|<=|~=|!=|===)\s*$")
@@ -1359,6 +1596,7 @@ class Stream(object):
                 except Exception:
                     pass
             out = self._flush(final=True, close=True) if self.cur else b""
+            self.e.reset_block()
             self.state, self.prompt, self.typed = self.PROMPT, b"", b""
             return out
         if kind == b"E":
@@ -1366,6 +1604,7 @@ class Stream(object):
             self.state, self.prompt = self.INPUT, b""
             return out
         if kind == b"C":
+            self.e.reset_block()
             self.state = self.OUT
             return b""
         if kind == b"S":
@@ -1387,10 +1626,13 @@ class Stream(object):
                 chars.append(c)
         line = bytes(bytearray(chars))
         if len(line) > 4:
+            was, self.e.aliases = self.e.aliases, False        # learning only: do not use up any stand-in numbers
             try:
                 self.e.redact(_fold(line))
             except Exception:
                 pass
+            finally:
+                self.e.aliases = was
 
     # -- by state ------------------------------------------------------------------
     def _segment(self, b):
@@ -1463,7 +1705,7 @@ class Stream(object):
         text = self.cur
         if not text:
             return b""
-        if (self.e.in_block or self.e.carry) and not close:
+        if (self.e.in_block or self.e.carry or self.e._bs is not None or self.e._nv) and not close:
             return b""                                    # inside a key block, or a value is expected: wait for the line end
         hold = b""
         if not final:
@@ -2303,7 +2545,8 @@ SETTINGS
   safeshell --status            show level, names, options, history setting
   safeshell --level [1-4|name]  show or set: 1 secrets, 2 standard, 3 private, 4 public
                                 (low, medium, high, max still work)
-  safeshell --aliases [on|off]  numbered stand-ins: <IP-1>, <IP-2> instead of <IP>
+  safeshell --aliases [on|off]  numbered stand-ins for every kind of hidden text: <IP-1>, <KEY-2>, <REDACTED-3>...
+                                (only your own hostname stays a plain <HOST>)
   safeshell --ports [on|off]    hide ports too (listen lines, host:port, mappings, URLs); numbered with --aliases
   safeshell --keep [RANGE]      leave an address range visible (e.g. 10.77.0.0/16);
                                 no RANGE: list them
@@ -2406,8 +2649,9 @@ def _cmd_setup(args):
         if name not in added:
             added.append(name)
     added = added[:150]
-    w("\n3) Numbered stand-ins? With them on, the same hidden address always gets the same\n")
-    w("   number (<IP-1>, <IP-2>), so viewers can follow what talks to what.\n")
+    w("\n3) Numbered stand-ins? With them on, EVERY kind of hidden text is numbered per kind\n")
+    w("   (<IP-1>, <IP-2>, <KEY-1>, <REDACTED-3>, <EMAIL-1>...), and the same value always gets the\n")
+    w("   same number, so viewers can follow what is what. Your own hostname stays <HOST>.\n")
     alias = _ask_strict("Turn them on? [%s]: " % ("Y/n" if cur_alias else "y/N"), "y" if cur_alias else "n").lower() in ("y", "yes")
     w("\n4) Hide ports too? Ports in listen lines, host:port, port mappings and URLs become\n")
     w("   <PORT> (numbered if stand-ins are on). Even localhost ports. Normal numbers stay readable.\n")
@@ -2564,6 +2808,12 @@ def selftest_cases():
         (1, "bearer header", "Authorization: Bearer %s" % long_tok, long_tok),
         (1, "password in a URL", "git clone https://bob:%s@host.test/x" % pw, pw),
         (1, "mysql -p", "mysql -u root -p%s db" % pw, pw),
+        (1, "password hash", "root:%s:19000:0:99999:7:::" % _join("$6$sa", "ltsalt$", rnd(86)), "$6$saltsalt$"),
+        (1, "quoted password with spaces", "sshpass -p 'two word secret' ssh host", "word secret"),
+        (1, ".pgpass line", "db.test:5432:app:bob:%s" % pw, pw),
+        (1, "password label in German", "Passwort: %s" % pw, pw),
+        (1, "card security code", '{"cvv": "731"}', "731"),
+        (1, "Windows LM:NT hash", "Administrator:500:aad3b435b51404eeaad3b435b51404ee:8846f7eaee8fb117ad06bdd830b7586c:::", "8846f7eaee8fb117ad06bdd830b7586c"),
         (2, "IP address", "connected to 203.0.114.77 ok", "203.0.114.77"),
         (2, "MAC address", "link/ether 08:00:27:4e:66:a1", "08:00:27:4e:66:a1"),
         (2, "email", "mail bob@corp.test", "bob@corp.test"),
@@ -2575,7 +2825,8 @@ def selftest_cases():
         "Version 10.0.19.1 installed", "test_login.py::test_ok pass: 12 failed: 0", "listening on 127.0.0.1:8080",
         "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1", "Screenshot_20261128_004925.png",
         "tokenizer: bert", "Primary key: id", "secret: true", "libqt5network5t64 1.2.3", "total 48",
-        "drwxr-xr-x  5 root root 4096 Nov 28 10:20 .",
+        "drwxr-xr-x  5 root root 4096 Nov 28 10:20 .", "echo $1$HOME_DIR and price $5$ each", "mytool --password $PASSWORD --user bob",
+        "daemon:*:19000:0:99999:7:::", "order id 4111111111111112",
     ]
     return hide, stay
 
