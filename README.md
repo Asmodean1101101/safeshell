@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.0.2 - AUTO-REDACTING TERMINAL WRAPPER
+  SAFESHELL v8.1.1 - AUTO-REDACTING TERMINAL WRAPPER
   Beginner README
 ================================================================================
 
@@ -77,11 +77,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.0.2.txt. It is this README and
+The easy way is the single file, safeshell-8.1.1.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.0.2.txt
-    sh safeshell-8.0.2.txt
+    less safeshell-8.1.1.txt
+    sh safeshell-8.1.1.txt
 
 Or, from a download of the whole repo:
 
@@ -94,7 +94,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.0.2.txt
+    sha256sum safeshell-8.1.1.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -113,7 +113,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.0.2" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.1.1" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -486,6 +486,10 @@ WHAT'S NEW
 
 One line per version. The full record is in CHANGELOG.md.
 
+  v8.1.1 The table behind numbered stand-ins (<IP-1>...) now keeps only keyed digests, not the real
+         values. No core dump and not dumpable while running (Linux), so other programs of your user can no
+         longer read the filter's memory. Root can; the shell underneath is not covered. Details and the
+         attack test are in CHANGELOG.md. Nothing else changes.
   v8.0.2 Level 1 is exactly secrets + hostname (your own names start at level 2). Password hashes are
          hidden at every level. Numbered stand-ins now cover EVERY kind of hidden text (not just
          addresses); only your own hostname stays a plain <HOST>. Fixes: quoted passwords with spaces,

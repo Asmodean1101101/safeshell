@@ -1,0 +1,3931 @@
+: <<'SAFESHELL_README_END_54DE9380E1'
+================================================================================
+  SAFESHELL 8.1.1 - hides sensitive-looking text in your terminal output
+  This ONE file is both the readme and the installer.
+
+    Read it:      less safeshell-8.1.1.txt
+    Install it:   sh safeshell-8.1.1.txt
+                  (pasting the whole file into a terminal works too)
+    Options:      sh safeshell-8.1.1.txt --help   (e.g. --prefix DIR, --dry-run)
+
+  It installs one program into ~/.local/bin and changes nothing else, except that
+  an old v7 block in ~/.bashrc is replaced (after a backup). Nothing is sent anywhere.
+  The program is inside this file; its checksum is checked before anything is installed:
+    safeshell  sha256 ea9947cbbc590c821329f0734c74a7bfd2f9130077466faa5b94cf21285180c9
+    install.sh sha256 c5d8b6f462ed2b54bb82de7778637f37f52fa79928add9a642f60208ab4d9702
+================================================================================
+================================================================================
+  SAFESHELL v8.1.1 - AUTO-REDACTING TERMINAL WRAPPER
+  Beginner README
+================================================================================
+
+WHAT IS THIS?
+-------------
+
+Safeshell wraps your normal terminal and hides sensitive-looking text in
+command OUTPUT (passwords, API keys, IP addresses, your hostname) before it
+reaches the screen. It is made for the moments you share your screen, stream,
+teach, or paste output into a chat, a ticket, or an AI.
+
+It is a seatbelt, not a security product. It catches the obvious stuff and it
+WILL miss things, so you are still the last line of defense: read the output
+before anyone else sees it. Made for me and friends. No warranty.
+
+It needs Python 3.6 or newer and bash or zsh on Linux. Other shells (dash, ksh,
+fish) still get their output filtered, but the prompt and typing are rougher.
+
+
+COMMAND LIST
+------------
+
+  Start and stop
+    safeshell                     Turn protection ON (opens a protected shell)
+    exit                          Turn it OFF (type it inside safeshell)
+    some_command | unredact       Show ONE command's output untouched
+    secret NAME                   Type a secret with the screen echo off
+
+  Settings
+    safeshell --setup             Choose how careful, and which names to hide
+    safeshell --status            Show your current settings
+    safeshell --level [1-4|name]  Show or change the level
+    safeshell --aliases [on|off]  Numbered stand-ins: <IP-1>, <KEY-2>, ...
+    safeshell --ports [on|off]    Hide ports too: <PORT>, or <PORT-1> numbered
+    safeshell --keep [RANGE]      Leave an address range visible
+    safeshell --show-domain NAME  Leave one domain visible (level 4)
+
+  Checks
+    safeshell --doctor            Check your shell, distro and terminal
+    safeshell --selftest          Run fake secrets through the filter
+    safeshell --preflight [FILE]  Look at files BEFORE you show them
+    safeshell --discover          List where secrets probably live (no values)
+
+  History
+    safeshell --history [on|off]  Turn history on or off in safeshell
+    safeshell --delete            Find secret-looking lines in history, ask,
+                                  then remove them (add --dry-run to just look)
+    safeshell --historyerase [N]  Erase ALL history, or only the last N lines
+
+  Terminal
+    safeshell --scroll [N]        Raise how far back you can scroll to N lines
+    safeshell --panic             Clear the screen and scrollback right now
+
+  Other
+    safeshell --filter            Hide text from a file or a recording
+    safeshell --init bash|zsh     Print helper functions for your startup file
+    safeshell --help              Print this list in your terminal
+    safeshell --version           Show the version
+
+Details for each one are further down. Nothing here changes unless you run it.
+
+
+GETTING STARTED
+---------------
+
+  1. Install it (see "INSTALLING" just below).
+  2. Type:                        safeshell
+     The first time, it asks four quick questions (see "HOW CAREFUL?").
+  3. When you are done, type:     exit
+
+Start safeshell BEFORE you stream or share, not after.
+
+
+INSTALLING
+----------
+
+The easy way is the single file, safeshell-8.1.1.txt. It is this README and
+the installer in one. Read it with `less`, install it with `sh`:
+
+    less safeshell-8.1.1.txt
+    sh safeshell-8.1.1.txt
+
+Or, from a download of the whole repo:
+
+    sh install.sh
+
+It puts safeshell in ~/.local/bin and keeps any settings you already have. It
+asks no questions. If your terminal says "command not found" afterwards,
+~/.local/bin is not on your PATH. Run `sh install.sh --add-path`, then open a
+new terminal. To look first without changing anything, add --dry-run.
+
+To check your download, compare it with the SHA256SUMS file:
+
+    sha256sum safeshell-8.1.1.txt
+
+
+THE THREE COMMANDS YOU WILL USE
+-------------------------------
+
+    safeshell                  Turn protection ON (opens a protected shell).
+    exit                       Turn it OFF (back to your normal terminal).
+    some_command | unredact    Show ONE command's output untouched.
+
+Only use unredact on commands you ran yourself. Text from a file or a web page
+can fake the marker it relies on. At level 4 it also asks you to confirm.
+
+Forgot a command? `safeshell --help` lists all of them.
+
+
+BEFORE YOU GO LIVE
+------------------
+
+  [ ] The banner says "safeshell 8.1.1" and your prompt starts with [ss:2]
+      (the number is your level).
+  [ ] Your prompt shows user@<HOST>, not your real hostname.
+  [ ] You ran `safeshell --preflight` on every file you plan to show.
+  [ ] You will still read the output yourself.
+
+If either of the first two is missing, you are NOT protected. Open a fresh
+terminal from your desktop menu and try again (see "IF SOMETHING LOOKS WRONG").
+
+
+HOW CAREFUL SHOULD IT BE?
+-------------------------
+
+The first time you run safeshell it asks how careful to be and remembers your
+answer. Change it any time with `safeshell --setup` or `safeshell --level 3`,
+and see it with `safeshell --status`. Your hostname is hidden at every level.
+Each level hides everything the one below it hides, and a bit more.
+
+  1  SECRETS   Passwords, password hashes, API keys, tokens, card numbers,
+               private keys, and your hostname. Nothing else: your own names
+               (known_values) stay visible at this level.
+               For private notes or a teammate you trust.
+  2  STANDARD  Secrets, plus your own names (known_values), IP addresses,
+               MAC addresses, emails and cloud account ids. (the default)
+               For screen shares, tickets and AI chats.
+  3  PRIVATE   Standard, plus your username, home-folder names, internal host
+               names (.local, .internal, .lan, .corp) and the words you
+               searched for in a URL (?q=...).
+               For recordings and posts you will share.
+  4  PUBLIC    Private, plus domain names, ports on remote hosts and UUIDs.
+               localhost:3000, version numbers, file names, commit ids and
+               well-known sites stay readable, so it is still good for
+               teaching. Your own safe domains go in
+               ~/.config/safeshell/show_domains, one per line.
+               For live streams and anything public.
+
+The old names still work: low, medium, high, max (max used to be called
+PROTECT YOUR ASS!!!).
+
+You can change the level (or run --setup, --aliases, --ports) while safeshell
+is running: type it inside the session. It applies by the very next prompt, and
+the [ss:N] tag in your prompt follows it. Switching DOWN
+shows more, so do it off-stream.
+
+Level 3 and 4 hide a few harmless things too (a package name that looks like a
+random string, for example). That is the price of catching more. If something
+harmless keeps vanishing, see "YOUR OWN ALLOWED PATTERNS".
+
+
+WHAT YOU WILL SEE
+-----------------
+
+Hidden text is swapped for a placeholder:
+
+  <HOST>                  your hostname, with its domain and trailing digits
+                          (labbox, labbox.local, labbox01). Never numbered.
+  <KNOWN>                 your own names (level 2 and up; see "YOUR OWN NAMES")
+  <USER>                  your username and home folder (level 3 and up)
+  <EMAIL>                 email addresses (level 2 and up)
+  <IP>  <IPV6>  <MAC>     network addresses (level 2 and up)
+  <INTERNAL_HOST>         .local / .internal / .lan / .corp names (level 3 up)
+  <QUERY>                 words you searched for in a URL (level 3 and up)
+  <DOMAIN>  <UUID>        remote domains and ids (level 4 only)
+  <PORT>                  ports after a hidden address (level 4), or every port
+                          in the places ports live, if you turn ports on
+                          (see "HIDING PORTS TOO")
+  <REDACTED>              the value after a secret-looking label, such as
+                          API_KEY=..., password=..., Authorization: ...
+                          (the label stays, so output is still readable)
+  <KEY> <JWT> <SSH_KEY>   known key formats, login tokens, private keys
+  <HASH>                  password hashes ($6$..., $2b$..., yescrypt, htpasswd)
+  <URL_CRED>  <CC>        user:password inside a URL, card numbers
+  <TOKEN>  <LONG_STRING_REDACTED>
+                          random-looking strings it cannot name
+
+With `safeshell --aliases on` EVERY kind of hidden thing is numbered, one counter
+per kind, and the same hidden value always gets the same number:
+
+  <IP-1> <IP-2> <MAC-1> <EMAIL-1> <DOMAIN-1> <PORT-1> <UUID-1> <USER-1>
+  <KNOWN-1> <REDACTED-1> <KEY-1> <JWT-1> <HASH-1> <CC-1> <URL_CRED-1> <SSH_KEY-1>
+  <TOKEN-1> <LONG_STRING_REDACTED-1> <INTERNAL_HOST-1> <QUERY-1>
+
+Viewers can follow "this talks to that", "the same password was used twice" or
+"two different keys" without seeing any of them. A private key counts as one
+value (every line of it shows the same number). Client-acme, ClientAcme and
+client_acme are the same name, so they share a number. The only thing that is
+never numbered is the hostname of the machine you are on: that stays <HOST>.
+(Other machines' names, such as cloud hosts, are numbered <HOST-1>, <HOST-2>.)
+The numbers restart for every safeshell session.
+
+Left alone on purpose, so output stays useful: 127.0.0.1, localhost, ::1,
+dates, times, version numbers (3.11.2), file paths and commit ids. A public
+certificate (BEGIN CERTIFICATE) is not hidden either; a PRIVATE key is.
+
+Hiding ports is its own switch. See "HIDING PORTS TOO" below.
+
+Want your lab network to stay visible while everything else is hidden?
+
+    safeshell --keep 10.77.0.0/16
+
+`safeshell --keep` with no range lists them.
+
+
+HIDING PORTS TOO
+----------------
+
+By default a port is only hidden when it comes right after an address that is
+already hidden (level 4: 203.0.114.5:8443 becomes <IP>:<PORT>). A port on its
+own, like "listen 5150;" or "api:9271", stays visible, because plain
+localhost ports are usually fine to show.
+
+If you would rather hide them all, turn ports on. The setup asks, or:
+
+    safeshell --ports on
+    safeshell --ports off
+
+With ports on, EVERY port in these places is hidden, localhost ones too:
+
+  - listen lines:                 listen 5150;   listen 127.0.0.1:5902;
+  - host:port:                    api:9271   0.0.0.0:22   http://x:4455/
+  - port mappings:                - "4172:4172"   docker run -p 8080:80
+  - port labels:                  APP_PORT=9271   port: 5432   port 22
+
+Turn on --aliases as well and the same port always gets the same number, so a
+viewer can still follow which listener goes with which service:
+
+    listen <PORT-1>;  set $up api:<PORT-2>;
+
+Plain numbers are never hidden: times (10:30), line:42, versions and sizes stay
+readable. Not covered: a port written some other way, such as `ssh -p 2222`.
+Run `safeshell --preflight` on your config files to see what it would hide.
+
+
+WHAT IT CANNOT CATCH
+--------------------
+
+Safeshell only watches what appears on screen. It does not see:
+
+  - What you TYPE or PASTE. See "TYPING SECRETS SAFELY".
+  - Your history file. See "YOUR HISTORY".
+  - Files on disk. Hiding is display-only.
+  - Full-screen programs (nano, vim, less, htop, tmux). They are passed
+    through untouched. To look at a file that might hold secrets, use:
+    cat file
+  - A secret split across two lines, except in these common shapes, which are
+    caught: "Password:" with the value on the next line, a YAML block (password: |
+    or >), and "- name: DB_PASSWORD" followed by "value: ...". Also a secret that
+    pauses for more than about a tenth of a second in the middle of a line.
+  - A label written with look-alike letters from another alphabet (Cyrillic).
+  - Images, PDFs and binary output.
+  - Window titles, tmux status bars and desktop notifications.
+  - Bare hashes with no label and no dump format (an MD5 or NTLM hash alone on
+    a line looks the same as a commit or file checksum), and bare 32-character
+    keys with no label (some Datadog keys).
+  - A short password that looks like a word (hunter2). No filter can tell it
+    from English. Random strings of 20 characters or less are caught about
+    8 times in 10; 32 or more, almost always.
+  - A bare domain with no http:// or www in front (allegro.pl) at level 4.
+  - Project, client or container names, unless you add them as your own names.
+  - Anything before you type `safeshell`: the outer prompt, a boot menu, or an
+    emergency shell (init=/bin/bash).
+
+Also: `password=changeme` is hidden on purpose. Better safe than sorry.
+
+
+YOUR OWN NAMES
+--------------
+
+Patterns cannot guess your project or client names, so you tell safeshell. The
+setup questions ask once. To add more later:
+
+    nano ~/.config/safeshell/known_values
+
+One name per line; lines starting with # are ignored. Names are hidden at level 2
+and up (level 1 hides secrets and your hostname only). A name is hidden in any
+spelling: client-acme, ClientAcme and client_acme all match. New names apply
+within a second, even in a running safeshell.
+
+`git remote -v` and `docker ps` are the classic leaks, so add those project and
+container names before you stream.
+
+
+YOUR OWN ALLOWED PATTERNS
+-------------------------
+
+The other side of "YOUR OWN NAMES": text that must NOT be hidden. If something
+harmless keeps being hidden as a random string, list it in:
+
+    nano ~/.config/safeshell/allow_patterns
+
+One entry per line (# starts a comment). Use * as a wildcard, or re: for a
+regular expression:   /srv/media/*    backup-*    re:^build-[0-9]+$
+New lines apply within a second. It only quiets the random-string detector:
+labeled secrets (API_KEY=...), known key formats and the names in known_values
+stay hidden. Avoid a bare * (it would switch the detector off).
+
+
+TYPING SECRETS SAFELY
+---------------------
+
+Safeshell filters output, not what you type. If you paste a token into a
+command, anyone watching sees it as you paste. Use the helper instead:
+
+    secret GITHUB_TOKEN
+    curl -H "Authorization: Bearer $GITHUB_TOKEN" ...
+
+`secret` asks for the value with the screen hidden (like a sudo password), keeps
+it for the rest of the session, and the value never reaches your history.
+
+New in v8: if you do type `export API_KEY=abc123`, safeshell remembers the
+value and hides it everywhere it shows up afterwards. The typing itself was
+already on screen, though, so use `secret`.
+
+
+BEFORE YOU SHOW A FILE   (--preflight, --discover)
+--------------------------------------------------
+
+The classic mistake is showing a file with a secret in it. Check first:
+
+    safeshell --preflight .env docker-compose.yml
+
+It prints which lines would be hidden, so you know before the audience does.
+With no file names it looks for .env and compose files in the current folder.
+Give it a folder and it also checks .conf, .ini and .cfg files in it.
+
+    safeshell --discover
+
+lists where secrets probably live on your machine: environment variables
+that look secret, and risky files. It shows names and counts, never the values.
+
+Commands that dump settings, like `docker compose config` and `docker
+inspect`, are the usual leaks. Run them off-stream first.
+
+
+YOUR HISTORY   (--history, --delete, --historyerase)
+----------------------------------------------------
+
+Your shell remembers every command you type in a plain-text history file. So
+`export API_KEY=abc123` just sits there. Three tools help:
+
+    safeshell --history [on|off]   Stop (or resume) remembering commands in
+                                   safeshell sessions. It does not touch
+                                   history you already saved.
+
+    safeshell --delete             Scan your history for secret-looking lines,
+                                   show them (hidden), ask, then delete them.
+                                   Add --dry-run to look without deleting.
+
+    safeshell --historyerase       Erase your history completely (you type
+                                   yes). Add a number to erase only the last
+                                   few lines:  safeshell --historyerase 5
+                                   Add --all to also clear python, mysql,
+                                   psql, node, sqlite, redis and less history.
+
+Good to know:
+
+  - Deleting is permanent. No backup is made, because a backup would keep the
+    secrets. Try --dry-run first.
+  - --delete works by pattern. It can miss a short password and flag a harmless
+    line, which is why it shows you the list first.
+  - Other open terminals keep their own copy of history and can write deleted
+    lines back when they close.
+  - --historyerase empties the file but does not overwrite the old data on your
+    disk, so it is not forensic-grade.
+  - The best fix is not to type secrets at all. Use `secret`.
+
+
+SCROLLBACK   (--scroll, --panic)
+--------------------------------
+
+How far back you can scroll is a setting of the terminal window, not the shell.
+
+    safeshell --scroll          Show the terminal it found and the current limit.
+    safeshell --scroll 50000    Set the limit to 50000 lines (100 to 1000000).
+
+It changes the setting for you in the terminals it knows, and prints the exact
+steps for the rest. Over SSH the setting lives on your own computer.
+
+If something slips through while you are live:
+
+    safeshell --panic
+
+It clears the screen and the scrollback right now.
+
+
+HIDING A RECORDING OR A SAVED LOG   (--filter)
+----------------------------------------------
+
+    asciinema rec demo.cast
+    safeshell --filter < demo.cast > demo-safe.cast
+
+Reads text on stdin, writes it hidden on stdout. Add --level 4 to pick a level
+for just this run. Read the result before you post it.
+
+
+QUICK TEST
+----------
+
+Run `safeshell --selftest` for the built-in check. Or inside safeshell, run
+these. You should see what is after the #:
+
+    echo "$(hostname)"                  # <HOST>
+    echo "203.0.114.5"                  # <IP>
+    echo 'API_KEY=abc123xyz'            # API_KEY=<REDACTED>
+    echo 127.0.0.1                      # unchanged
+    printf 'API_KEY=abc123xyz'          # API_KEY=<REDACTED>
+    echo hello | unredact               # hello (passed through)
+    secret TEST_VALUE                   # asks with the screen hidden
+
+More levels: at level 3, `echo /home/alice/x` shows /home/<USER>/x. At level 4,
+`echo shop.mycompany.com:8443` shows <DOMAIN>:<PORT> while
+`echo localhost:3000` stays readable. At level 1, IPs and emails stay visible:
+that is the choice.
+
+
+IF SOMETHING LOOKS WRONG
+------------------------
+
+Run `safeshell --doctor` first. It checks your shell, distro and terminal and
+says what it found.
+
+"already inside safeshell", but the prompt shows my real hostname
+  That window inherited safeshell's settings without being protected (for
+  example a terminal started from inside a protected session). Open a fresh
+  terminal from your desktop menu and try again.
+
+My prompt still shows the real hostname inside safeshell
+  A prompt theme or PROMPT_COMMAND is changing the prompt after your startup
+  file runs. Use the default prompt while streaming.
+
+My username still shows
+  That is deliberate at levels 1 and 2. Choose level 3 or 4.
+
+Something I want hidden keeps showing
+  Add it to your own names (see "YOUR OWN NAMES").
+
+Something harmless keeps getting hidden
+  Add it to your allowed patterns (see "YOUR OWN ALLOWED PATTERNS").
+
+A line says [safeshell: line withheld]
+  That one line took too long to check, so safeshell hid all of it instead of
+  guessing. This is a safety feature, not a crash.
+
+--scroll picked the wrong terminal
+  Run it from a plain new window of the terminal you mean.
+
+
+UPDATING AND UNINSTALLING
+-------------------------
+
+To update, run the newest installer. Your settings are kept. If you have the
+old v7 block in ~/.bashrc, the installer replaces it with a one-line PATH
+entry and saves a dated backup of ~/.bashrc first. Then:
+
+    exit          (only if you are inside safeshell now)
+    safeshell
+
+An open safeshell keeps running the old version until you exit it.
+
+To uninstall:
+
+    sh install.sh --uninstall
+
+That removes the program but keeps your settings. To remove those as well:
+
+    rm -rf ~/.config/safeshell
+
+
+WHAT'S NEW
+----------
+
+One line per version. The full record is in CHANGELOG.md.
+
+  v8.1.1 The table behind numbered stand-ins (<IP-1>...) now keeps only keyed digests, not the real
+         values. No core dump and not dumpable while running (Linux), so other programs of your user can no
+         longer read the filter's memory. Root can; the shell underneath is not covered. Details and the
+         attack test are in CHANGELOG.md. Nothing else changes.
+  v8.0.2 Level 1 is exactly secrets + hostname (your own names start at level 2). Password hashes are
+         hidden at every level. Numbered stand-ins now cover EVERY kind of hidden text (not just
+         addresses); only your own hostname stays a plain <HOST>. Fixes: quoted passwords with spaces,
+         secrets on the line after their label (YAML blocks, name/value pairs), .pgpass lines,
+         passwords labelled in other languages, NTLM and card security codes, bare card numbers, 20 more
+         key formats, a cut-short private key no longer hides the output that follows, more hostname
+         sources, the hostname's domain and trailing digits, and fewer false hits (PyJWT==2.15.0).
+  v8.0.1 Fixes: no more "Broken pipe" errors from `cmd | head` inside safeshell; --setup keeps your
+         current settings on Enter and changes nothing on Ctrl-C/Ctrl-D; unredact checks the live level;
+         a warning when SAFESHELL_LEVEL_OVERRIDE is set.
+  v8.0.0 Four named levels. Ports can be hidden and numbered (--ports). Many more kinds of secret caught (XML, JSON, URLs,
+         command flags, key formats) with fewer false hits. Output shows while
+         it is printed. zsh works. Numbered stand-ins, --keep, --preflight,
+         --discover, --filter, --doctor, --panic. One-file installer.
+  v7.11  Change the level (or your names) while safeshell is running: no more
+         exit and restart. `--status` shows the level that is running now.
+  v7.10  Your own allowed patterns: a file that updates never overwrite.
+  v7.9   A window that only inherited safeshell's settings no longer claims to
+         be protected.
+  v7.1   First-run setup with four care levels. Hostname is always hidden.
+  v7     Fixed lines with no newline, colored output, progress bars and very
+         long lines.
+  v6     Removed safeoff/safeon/safestatus. Fixed many false hits.
+
+(v7.2 to v7.9.3 and v5 are in the CHANGELOG.)
+
+
+FOR TINKERERS
+-------------
+
+  - Known names and home paths are the most important layer. Patterns alone
+    can never learn your hostname.
+  - Run the tests with:  python3 -m unittest discover -s tests -v
+  - Rebuild the single file with:  python3 tools/build_txt.py
+  - Found a leak or a false hit? Open an issue and describe the SHAPE of the
+    text. Never paste a real secret.
+  - A human check is still required: run output through safeshell, then read it
+    yourself like a reviewer. Safeshell plus you, not safeshell instead of you.
+
+MIT license. See LICENSE.
+SAFESHELL_README_END_54DE9380E1
+
+# ---- installer: everything above this line is the readme and is ignored when you run the file ----
+safeshell_install() (
+  set -eu
+  SS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/safeshell-install.XXXXXX")
+  cleanup() { rm -f "$SS_TMP/safeshell" "$SS_TMP/install.sh"; rmdir "$SS_TMP" 2>/dev/null || true; }
+  trap cleanup EXIT HUP INT TERM
+  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_26FDA909AA'
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 asmodean
+"""safeshell: a terminal wrapper that hides sensitive-looking text in command
+output (passwords, keys, tokens, IPs, your hostname...) before it reaches the
+screen. Made for screen shares, streams, teaching and pasting output into
+chats, tickets or an AI.
+
+It is a seatbelt, not a security product: it hides what it recognises, it will
+miss things, and you are still the last line of defense. Read docs/THREAT_MODEL.md.
+
+One file, standard library only, Python 3.6 or newer. Run `safeshell --help`.
+"""
+import base64
+import fcntl
+import glob
+import hashlib
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import string
+import struct
+import sys
+import tempfile
+import termios
+import time
+import tty
+import ipaddress
+import unicodedata
+import urllib.parse
+from collections import Counter
+from functools import lru_cache
+
+VERSION = "8.1.1"
+
+# =============================================================================
+# Levels
+# =============================================================================
+# Each level hides everything the level below it hides, plus more (a property the
+# test-suite checks). The saved setting lives in ~/.config/safeshell/posture and
+# the v7 names (low/medium/high/max) are still understood.
+LEVELS = ("secrets", "standard", "private", "public")
+LABELS = {"secrets": "SECRETS", "standard": "STANDARD", "private": "PRIVATE", "public": "PUBLIC"}
+LEVEL_BLURB = {
+    "secrets": "credentials only (passwords, hashes, keys, tokens, cards) + your hostname",
+    "standard": "secrets + network identity (IPs, MACs, emails, cloud ids)",
+    "private": "standard + who and where (username, home paths, projects, internal hosts)",
+    "public": "private + domains, remote ports, UUIDs, env values; for live streams",
+}
+_ALIASES = {
+    "1": "secrets", "secrets": "secrets", "secret": "secrets", "low": "secrets", "l": "secrets",
+    "2": "standard", "standard": "standard", "medium": "standard", "m": "standard",
+    "3": "private", "private": "private", "high": "private", "h": "private",
+    "4": "public", "public": "public", "max": "public", "p": "public", "protect": "public",
+}
+
+
+def norm_level(value):
+    """'3', 'High', 'private' -> 'private'. None if not a level."""
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        value = value.decode("ascii", "ignore")
+    return _ALIASES.get(str(value).strip().lower())
+
+
+def rank(level):
+    return LEVELS.index(level) + 1
+
+
+# Generic "random-looking string" detection. These numbers were set from data
+# (tools/calibrate.py): detection of random tokens vs. false hits on ordinary
+# output. hex = minimum length of an unlabeled hex string (None = never);
+# mixed/alpha = minimum length; *_score = how random it must look (0..1).
+GEN = {
+    "secrets":  {"hex": None, "mixed": 32, "alpha": 40, "mixed_score": 0.88, "alpha_score": 0.90},
+    "standard": {"hex": 32,   "mixed": 24, "alpha": 32, "mixed_score": 0.88, "alpha_score": 0.90},
+    "private":  {"hex": 24,   "mixed": 20, "alpha": 28, "mixed_score": 0.88, "alpha_score": 0.90},
+    "public":   {"hex": 20,   "mixed": 16, "alpha": 24, "mixed_score": 0.88, "alpha_score": 0.90},
+}
+
+
+# =============================================================================
+# Config files (XDG aware, private permissions)
+# =============================================================================
+def conf_dir():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "safeshell")
+
+
+def conf_path(name):
+    return os.path.join(conf_dir(), name)
+
+
+def save_private(path, data):
+    """Write a file readable only by you, replacing it atomically."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+    except OSError:
+        pass
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    tmp = "%s.tmp%d" % (path, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def _read_lines(name):
+    out = []
+    try:
+        with open(conf_path(name), "rb") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith(b"#"):
+                    out.append(line)
+    except OSError:
+        pass
+    return out
+
+
+def load_level():
+    try:
+        with open(conf_path("posture")) as f:
+            return norm_level(f.readline())
+    except OSError:
+        return None
+
+
+def load_known_values():
+    return _read_lines("known_values")
+
+
+def load_show_domains():
+    return tuple(x.lower() for x in _read_lines("show_domains"))
+
+
+def load_allow_patterns():
+    pats = []
+    for line in _read_lines("allow_patterns"):
+        try:
+            if line.startswith(b"re:"):
+                pats.append(re.compile(line[3:]))
+            else:
+                pats.append(re.compile(b"^" + re.escape(line).replace(rb"\*", b".*") + b"$"))
+        except re.error:
+            continue
+    return pats
+
+
+def load_aliases():
+    try:
+        with open(conf_path("aliases")) as f:
+            return "on" if f.readline().strip().lower() == "on" else "off"
+    except OSError:
+        return "off"
+
+
+def load_ports():
+    try:
+        with open(conf_path("ports")) as f:
+            return "on" if f.readline().strip().lower() == "on" else "off"
+    except OSError:
+        return "off"
+
+
+def load_keep_ranges():
+    return [x.decode("ascii", "ignore") for x in _read_lines("keep_ranges")]
+
+
+def load_history_setting():
+    try:
+        with open(conf_path("history")) as f:
+            return "off" if f.readline().strip().lower() == "off" else "on"
+    except OSError:
+        return "on"
+
+
+# =============================================================================
+# Engine: the part that decides what to hide
+# =============================================================================
+class _Timeout(Exception):
+    pass
+
+
+class _Budget(object):
+    """Give one line of text a time budget. A line that takes too long is
+    withheld instead of freezing the terminal (or being shown raw)."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.armed = False
+        self.old = None
+
+    def _fire(self, *_):
+        raise _Timeout()
+
+    def __enter__(self):
+        try:
+            self.old = signal.signal(signal.SIGALRM, self._fire)
+            signal.setitimer(signal.ITIMER_REAL, self.seconds)
+            self.armed = True
+        except (ValueError, AttributeError, OSError):   # not the main thread, etc.
+            self.armed = False
+        return self
+
+    def __exit__(self, *exc):
+        if self.armed:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, self.old)
+        return False
+
+
+WITHHELD = b"[safeshell: line withheld]"
+
+# ---- labels: NAME=value, name: value, "name": "value" -----------------------
+_LABEL_RX = re.compile(rb"""(?<![A-Za-z0-9_.\-\x80-\xff/])([A-Za-z0-9_.\-\x80-\xff]{2,80})(\\?["']?[ \t]*(?::|=(?!=))[ \t]*\\?["']?)""")
+_XML_RX = re.compile(rb"<([A-Za-z0-9_.\-]{2,40})>([^<>]{1,300})</\1>")
+_QUERY_NEXT = re.compile(rb"&[A-Za-z0-9_.\-]{1,40}=")
+_SECRET_WORDS = frozenset((
+    "password", "passwd", "passphrase", "passcode", "pass", "pwd", "pw", "secret", "secrets",
+    "token", "tokens", "apikey", "auth", "authorization", "credential", "credentials", "cred",
+    "creds", "dsn", "psk", "cookie", "bearer", "otp", "jwt", "signature", "sessionid", "sessid",
+    "sid", "pat"))
+_SECRET_SUFFIX = ("password", "passwd", "passphrase", "secret", "token", "apikey", "secretkey",
+                  "privatekey", "accesskey", "authkey", "signingkey", "pwd", "psk", "sessionid", "sessid")
+_SECRET_PREFIX = ("password", "passwd", "secret", "credential", "token", "apikey")
+_FILEISH = frozenset(("log", "conf", "cfg", "txt", "md", "py", "sh", "js", "ts", "json", "yml", "yaml",
+                      "ini", "xml", "html", "service", "socket", "timer", "target", "mount", "path",
+                      "scope", "d", "so", "gz", "bak", "old", "orig", "list", "rules"))
+_WORDS_RX = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+
+
+_STRONG_WORDS = frozenset(("password", "passwd", "passphrase", "passcode", "pwd", "secret", "credential",
+                           "credentials", "cred", "creds", "apikey", "authorization", "cookie", "bearer",
+                           "jwt", "psk", "dsn", "signature", "sessionid", "sessid",
+                           # other languages (accents are folded away before this check)
+                           "passwort", "kennwort", "wachtwoord", "contrasena", "contrasenia", "senha", "motdepasse", "mdp",
+                           "parola", "heslo", "haslo", "losenord", "salasana", "jelszo", "sifre", "sifra", "secreto",
+                           "segredo", "geheim", "geheimnis", "sekret", "lozinka", "parool", "slaptazodis",
+                           "passworter", "passwoerter", "contrasenas", "motsdepasse", "senhas", "wachtwoorden",
+                           # hashes of passwords and card security codes
+                           "ntlm", "nthash", "lmhash", "ntlmhash", "pwhash", "cvv", "cvv2", "cvc", "cvc2", "cardnumber", "cardnum", "ccnum"))
+_STRONG_SUFFIX = ("password", "passwd", "passphrase", "passcode", "secret", "secretkey", "apikey", "privatekey",
+                  "accesskey", "authkey", "signingkey", "pwd", "psk", "credentials", "credential", "sessionid", "sessid",
+                  "passwort", "kennwort", "wachtwoord", "contrasena", "motdepasse", "palavrapasse", "senha", "geheimnis",
+                  "ntlmhash", "nthash", "lmhash", "pwhash", "cardnumber", "ccnumber", "creditcard", "cvv", "cvc")
+_FOLD = {ord("ł"): "l", ord("Ł"): "L", ord("ø"): "o", ord("Ø"): "O", ord("đ"): "d", ord("ß"): "ss", ord("æ"): "ae", ord("œ"): "oe"}
+_WEAK_WORDS = frozenset(("pass", "pw", "auth", "key", "keys", "token", "tokens", "secrets", "passwords", "passwds",
+                         "otp", "sid", "pat", "cookies", "creds"))
+
+
+@lru_cache(maxsize=4096)
+def _key_strength(key):
+    """0 = not a secret-looking label, 1 = maybe (look at the value), 2 = surely."""
+    k = key.decode("utf-8", "ignore")
+    if not k.isascii():                  # Passwörter, contraseña, hasło -> Passworter, contrasena, haslo
+        k = "".join(c for c in unicodedata.normalize("NFKD", k.translate(_FOLD)) if not unicodedata.combining(c))
+        k = k.encode("ascii", "ignore").decode()
+    if k in ("PWD", "OLDPWD"):          # the current-directory variable, not a password
+        return 0
+    if "." in k and k.rsplit(".", 1)[1].lower() in _FILEISH:
+        return 0                        # auth.log:  conf.d:  ... file names in grep output
+    words = [w.lower() for w in _WORDS_RX.findall(k)]
+    if not words:
+        return 0
+    compact = "".join(words)
+    if len(words) >= 2 and words[-1] in _DESCRIPTOR:
+        return 0
+    if "ntfy" in compact and "topic" in compact:
+        return 2                        # on a public ntfy server the topic name is the password
+    if any(w in _STRONG_WORDS for w in words) or compact.endswith(_STRONG_SUFFIX):
+        return 2
+    if words[-1] in ("token", "cookie") and len(words) >= 2:
+        return 2                        # GITHUB_TOKEN, session_cookie
+    if words[-1] == "key" and len(words) >= 2 and words[-2] in ("api", "access", "private", "secret", "auth", "signing", "encryption", "master", "license"):
+        return 2
+    if any(w in _WEAK_WORDS for w in words[-2:]) or compact.startswith(("password", "passwd", "secret", "credential", "apikey")):
+        return 1
+    return 0
+
+
+def _is_secret_key(key):
+    return _key_strength(key) > 0
+
+
+_BENIGN_VALUES = frozenset("""true false none null nil yes no on off ok okay enabled disabled required optional empty unset
+hidden redacted masked set unknown n/a na default auto any todo tbd incorrect invalid wrong missing failed failure success
+successful denied accepted expired valid prompt confirm changed unchanged updated stored saved found value string
+authentication authenticated authorized unauthorized forbidden mismatch matched""".split())
+_SCHEMES = frozenset(("basic", "bearer", "digest", "negotiate", "ntlm", "token", "apikey", "aws4-hmac-sha256"))
+_DESCRIPTOR = frozenset("name policy type file path count length expiry expires ttl enabled version store manager ref url uri field label prompt strength rotation age min max required status mode provider source format algorithm lifetime hint".split())
+_CODEISH = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\(?\)?$")
+_VAL_FIRST = re.compile(rb"""^[^\s"';&,]+""")
+
+
+def _vkey(val):
+    """The part of a hidden value that identifies it: a quoted value whole, otherwise its first word.
+    (A label hides the rest of the line, but 'pw=abc more words' and 'pw=abc' are the same password.)"""
+    v = val.strip()
+    if v[:1] in (b'"', b"'"):
+        return v.strip(b"\"'")
+    m = _VAL_FIRST.match(v)
+    return m.group(0).strip(b"()[]{}<>,.") if m else v
+
+
+def _hide_value(strength, val):
+    """After a label that might hold a secret: does the value look like one?"""
+    m = _VAL_FIRST.match(val.lstrip(b" \t\"'"))
+    if not m:
+        return False
+    v = m.group(0).strip(b"()[]{}<>.").decode("utf-8", "ignore")
+    low = v.lower()
+    if low in _SCHEMES and len(val.split()) < 2:
+        return False
+    if not v or low in _BENIGN_VALUES or set(v) <= set("*xX#.-_\u2022"):
+        return False
+    words = val.split()
+    if len(words) >= 3 and all(re.fullmatch(rb"[A-Za-z][A-Za-z'.,:;!?-]*", w) for w in words[:6]) \
+            and words[0][:1].isupper() and not any(w[:1].isupper() for w in words[1:3]):
+        return False                    # a sentence: "Authentication failed for user"
+    if strength >= 2:
+        return not (v.isdigit() and len(v) <= 2)
+    if v.startswith("-"):
+        return False                     # the next command-line flag, not a value
+    if _CODEISH.match(v) or re.search(r"\w\(", v):
+        return False                     # key = Fernet.generate_key()  /  auth = get_auth(x)
+    if v.isdigit() or len(v) < 6:
+        return False
+    has_digit = any(ch.isdigit() for ch in v)
+    has_sym = any(not ch.isalnum() for ch in v)
+    return has_digit or has_sym or len(v) >= 12
+
+
+# ---- well-known key formats (all levels) ------------------------------------
+_V = []
+
+
+def _vendor(pattern, rep=b"<KEY>", flags=0):
+    _V.append((re.compile(pattern, flags), rep))
+
+
+_vendor(rb"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[0-9A-Z]{16}\b")                       # AWS access key id
+_vendor(rb"\bgithub_pat_[A-Za-z0-9_]{20,}\b")
+_vendor(rb"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")                              # GitHub
+_vendor(rb"\bgl(?:pat|ptt|rt|dt|oas|soat)-[A-Za-z0-9_\-]{16,}")                       # GitLab
+_vendor(rb"\bAIza[0-9A-Za-z\-_]{35}\b")                                                # Google API
+_vendor(rb"\bya29\.[A-Za-z0-9\-_]{20,}")                                               # Google OAuth
+_vendor(rb"\bsk-(?:proj-|ant-|or-v1-|svcacct-|admin-)?[A-Za-z0-9\-_]{20,}")            # OpenAI / Anthropic / OpenRouter
+_vendor(rb"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b")                           # Stripe
+_vendor(rb"\bwhsec_[A-Za-z0-9]{16,}\b")                                                # Stripe webhook secret
+_vendor(rb"\bxox[abposr]-[A-Za-z0-9\-]{10,}\b")                                        # Slack
+_vendor(rb"\bxapp-[A-Za-z0-9\-]{10,}\b")
+_vendor(rb"https://hooks\.slack\.com/services/[A-Za-z0-9/_\-]{20,}", b"<WEBHOOK>")
+_vendor(rb"https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_\-]+", b"<WEBHOOK>")
+_vendor(rb"\bSG\.[A-Za-z0-9\-_]{16,}\.[A-Za-z0-9\-_]{16,}\b")                          # SendGrid
+_vendor(rb"\bSK[0-9a-f]{32}\b")                                                        # Twilio API key
+_vendor(rb"\bnpm_[A-Za-z0-9]{30,}\b")
+_vendor(rb"\bpypi-[A-Za-z0-9\-_]{20,}")
+_vendor(rb"\bdo[opr]_v1_[0-9a-f]{40,}\b")                                              # DigitalOcean
+_vendor(rb"\bhf_[A-Za-z0-9]{30,}\b")                                                   # Hugging Face
+_vendor(rb"\bgsk_[A-Za-z0-9]{30,}\b")                                                  # Groq
+_vendor(rb"\bhv[sbr]\.[A-Za-z0-9_\-]{20,}")                                            # HashiCorp Vault
+_vendor(rb"\bdckr_pat_[A-Za-z0-9_\-]{20,}")                                            # Docker
+_vendor(rb"\bshp(?:at|ss|ca|pa)_[0-9a-f]{32}\b")                                       # Shopify
+_vendor(rb"\bntn_[A-Za-z0-9]{30,}\b")                                                  # Notion
+_vendor(rb"\bsecret_[A-Za-z0-9]{43}\b")                                                # Notion (older)
+_vendor(rb"\blin_(?:api|oauth)_[A-Za-z0-9]{30,}\b")                                    # Linear
+_vendor(rb"\bpat-(?:na|eu)\d{1,2}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")   # HubSpot
+_vendor(rb"\bsntry[su]_[A-Za-z0-9+/=_\-]{20,}")                                         # Sentry
+_vendor(rb"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_\-.]{20,}")                             # PlanetScale
+_vendor(rb"\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}\b")                                        # Postman
+_vendor(rb"\bdapi[0-9a-f]{32}\b")                                                      # Databricks
+_vendor(rb"\bATATT3[A-Za-z0-9_\-=]{50,}")                                               # Atlassian
+_vendor(rb"\bsbp_[0-9a-f]{40}\b")                                                      # Supabase
+_vendor(rb"\b[0-9a-f]{32}-us\d{1,2}\b")                                                # Mailchimp
+_vendor(rb"\bdp\.(?:pt|st|ct|sa|scim)\.[A-Za-z0-9]{40,}")                               # Doppler
+_vendor(rb"\bpul-[0-9a-f]{40}\b")                                                      # Pulumi
+_vendor(rb"\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_\-]{60,}")                           # Terraform Cloud
+_vendor(rb"\bNR(?:AK|II|JS)-[A-Z0-9]{27}\b")                                           # New Relic
+_vendor(rb"\br8_[A-Za-z0-9]{37}\b")                                                    # Replicate
+_vendor(rb"\bpplx-[A-Za-z0-9]{40,}")                                                    # Perplexity
+_vendor(rb"\bxai-[A-Za-z0-9]{60,}")                                                     # xAI
+_vendor(rb"\bxkeysib-[0-9a-f]{64}-[A-Za-z0-9]{16}\b")                                  # Brevo
+_vendor(rb"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b")                                      # Airtable
+_vendor(rb"\bfigd_[A-Za-z0-9_\-]{30,}")                                                 # Figma
+_vendor(rb"\bATBB[A-Za-z0-9_=.\-]{30,}")                                                # Bitbucket
+_vendor(rb"\bsl\.[A-Za-z0-9_\-]{130,}")                                                # Dropbox
+_vendor(rb"\bglc_[A-Za-z0-9+/=]{30,}")                                                  # Grafana Cloud
+_vendor(rb"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b")                                         # Telegram bot token
+_vendor(rb"(?i)(?<=[?&;]sig=)[A-Za-z0-9%+/=_\-]{20,}", b"<KEY>")                          # Azure SAS signature
+# Windows LM:NT hash pair (pwdump / secretsdump: user:rid:LM:NT:::)
+_vendor(rb"(?<![0-9A-Za-z])[0-9a-fA-F]{32}:[0-9a-fA-F]{32}(?![0-9A-Za-z])", b"<HASH>")
+# password hashes (shadow files, htpasswd, LDAP, Django, WordPress): all levels
+_B64 = rb"[./A-Za-z0-9]"
+_vendor(rb"(?<![\w$])\$[156]\$(?:rounds=\d+\$)?" + _B64 + rb"{1,16}\$" + _B64 + rb"{22,}", b"<HASH>")        # md5/sha256/sha512-crypt
+_vendor(rb"(?<![\w$])\$2[abxy]?\$\d{2}\$" + _B64 + rb"{53}", b"<HASH>")                                    # bcrypt
+_vendor(rb"(?<![\w$])\$y\$[./A-Za-z0-9]+\$" + _B64 + rb"+\$" + _B64 + rb"{20,}", b"<HASH>")                 # yescrypt
+_vendor(rb"(?<![\w$])\$apr1\$" + _B64 + rb"{1,8}\$" + _B64 + rb"{22}", b"<HASH>")                           # htpasswd
+_vendor(rb"(?<![\w$])\$argon2(?:id|i|d)\$[^\s:\"']{20,}", b"<HASH>")
+_vendor(rb"(?<![\w$])(?:\$pbkdf2[-a-z0-9]*|pbkdf2_sha\d+)\$\d+\$[./A-Za-z0-9+=]+\$[./A-Za-z0-9+=]+", b"<HASH>")   # passlib / Django
+_vendor(rb"(?<![\w$])\$[PH]\$" + _B64 + rb"{30,}", b"<HASH>")                                              # phpass (WordPress)
+_vendor(rb"\{(?:SSHA512|SSHA|SHA512|SHA256|SHA|CRYPT|MD5)\}[A-Za-z0-9+/=]{20,}", b"<HASH>")                 # LDAP
+_vendor(rb"\bglsa_[A-Za-z0-9]{20,}_[0-9a-f]{8}\b")                                     # Grafana
+_vendor(rb"\bkey-[0-9a-f]{32}\b")                                                      # Mailgun
+_vendor(rb"\b[0-9]{8,10}:[A-Za-z0-9_\-]{35}\b")                                        # Telegram bot
+_vendor(rb"\b[Mm][A-Za-z0-9\-_]{23}\.[A-Za-z0-9\-_]{6}\.[A-Za-z0-9\-_]{27,}\b")        # Discord bot
+_vendor(rb"\bAGE-SECRET-KEY-1[0-9A-Z]{58}\b")                                          # age
+_vendor(rb"\beyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]*", b"<JWT>")         # JWT
+VENDOR = _V
+
+# ---- credentials inside URLs -------------------------------------------------
+_URL_CRED = [
+    re.compile(rb"(?i)((?:postgres|postgresql|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|kafka)://)([^/\s:@]{0,80}:[^/\s@]{1,200})@"),
+    re.compile(rb"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{1,20}://)([^/\s:@]{1,80}:[^/\s@]{1,200})@"),
+]
+
+# ---- passwords given on a command line (they show up in `ps`, in history...) --
+_FLAGS = rb"(?:password|passwd|pass|passphrase|token|secret|api-?key|client-?secret|auth-?token|access-?token|private-?key|psk)"
+_CMD = []
+
+
+def _cmd(name, pattern, group, flags=0):
+    _CMD.append((name, re.compile(pattern, flags), group))
+
+
+_Q = rb"""('[^'\n]*'|"[^"\n]*"|[^\s"']+)"""          # one value: 'quoted with spaces', "quoted", or a bare word
+_QS = rb"""('[^'\n]*'|"[^"\n]*"|[^\s]+)"""
+_NOVAR = rb"""(?!\$[\w{(]|"\$[\w{(])"""                    # $PASSWORD is a reference, not the secret itself
+_cmd("flag", rb"(?<![\w-])--?" + _FLAGS + rb"(?![\w-])(?:[ \t]+|=)(?!-)" + _NOVAR + _Q, 1, re.I)
+_cmd("sshpass", rb"\bsshpass\b[^\n|;&]*?\s-p\s*" + _NOVAR + _QS, 1)
+_cmd("mysql", rb"\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p" + _NOVAR + _QS, 1)
+_cmd("docker-login", rb"\bdocker\s+login\b[^\n|;&]*?\s-p\s+" + _NOVAR + _QS, 1)
+_cmd("redis-cli", rb"\bredis-cli\b[^\n|;&]*?\s-a\s+" + _NOVAR + _QS, 1)
+_cmd("ldap", rb"\bldap\w+\b[^\n|;&]*?\s-w\s+" + _NOVAR + _QS, 1)
+_cmd("unzip", rb"\b(?:unzip|zip)\b[^\n|;&]*?\s-P\s*" + _NOVAR + _QS, 1)
+_cmd("7z", rb"\b(?:7z|7za|7zr|rar)\b[^\n|;&]*?\s-p" + _NOVAR + _QS, 1)
+_cmd("openssl", rb"(?<![\w-])-pass(?:in|out)?\s+pass:" + _NOVAR + _QS, 1)
+_cmd("smbclient", rb"\bsmbclient\b[^\n|;&]*?\s-U\s*[^\s%]+%" + _NOVAR + _QS, 1)
+_cmd("curl-user", rb"(?<![\w-])(?:-u|--user|--proxy-user)(?:[ \t]+|=)[^\s:\"']+:" + _NOVAR + _Q, 1)
+_cmd("mongo", rb"\bmongo(?:sh)?\b[^\n|;&]*?\s-p\s+" + _NOVAR + _QS, 1)
+_cmd("vault", rb"\bvault\s+login\s+(?:-\S+\s+)*([A-Za-z0-9._\-]{8,})", 1)
+_cmd("htpasswd", rb"\bhtpasswd\b[^\n|;&]*?\s-[A-Za-z]*b[A-Za-z]*\s+\S+\s+\S+\s+" + _NOVAR + _QS, 1)
+_cmd("ssh-keygen", rb"\bssh-keygen\b[^\n|;&]*?\s-[PN]\s+" + _NOVAR + _QS, 1)
+_cmd("nmcli", rb"\bnmcli\b[^\n|;&]*?\bpassword\s+" + _NOVAR + _QS, 1)
+_cmd("aws-set", rb"\bconfigure\s+set\s+\S*(?:secret|token|key)\S*\s+" + _NOVAR + _QS, 1, re.I)
+_cmd("netrc", rb"\blogin\s+\S+\s+password\s+" + _NOVAR + _QS, 1)
+_cmd("netrc-line", rb"^[ \t]*password[ \t]+([^\s]+)[ \t]*$", 1, re.I)
+# ~/.pgpass: host:port:database:user:password  (exactly five fields; a colon inside the password is written \:)
+_cmd("pgpass", rb"^(?:(?=[A-Za-z0-9_.\-]{0,253}[A-Za-z.])[A-Za-z0-9_.\-]{1,253}|\*):(?:\d{1,5}|\*):[^\s:]{1,128}:[^\s:]{1,128}:((?:[^\s:\\]|\\.){1,200})$", 1)
+# multi-word labels in other languages (single-word ones such as Passwort: are handled as labels)
+_cmd("intl-label", rb"(?i)\b(?:mot de passe|palavra[- ]passe|contrase[\xc3][\xb1]a|nouveau mot de passe)[ \t]*[:=][ \t]*" + _NOVAR + rb"([^\s][^\n]*?)[ \t]*$", 1)
+_cmd("prose-key", rb"\b(?:api[ _-]?key|access[ _-]?(?:key|token)|private[ _-]?key|auth(?:entication)?[ _-]?token|secret[ _-]?key)\s+(?:is|was|=)\s+(?!not\b|missing\b|required\b|invalid\b)([A-Za-z0-9_\-+/=.]{8,})", 1, re.I)
+_cmd("prose", rb"\b(?:password|passphrase|passcode|secret|token)\s+(?:is|was)\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b)([^\s,;.]+)", 1, re.I)
+CMD_RULES = _CMD
+
+# ---- network identity (standard and up) ---------------------------------------
+_OCT = rb"(?:25[0-5]|2[0-4]\d|1\d\d|0?\d?\d)"
+IPV4_RX = re.compile(rb"(?<![\d.])" + _OCT + rb"(?:\." + _OCT + rb"){3}(?:/\d{1,2})?(?!\d)(?!\.\d)")
+_H = rb"[0-9a-fA-F]{1,4}"
+IPV6_RX = re.compile(
+    rb"(?<![\w:.])(?:(?:" + _H + rb":){7}" + _H +
+    rb"|(?:" + _H + rb":){1,7}:(?:" + _H + rb"(?::" + _H + rb"){0,6})?"
+    rb"|::(?:" + _H + rb"(?::" + _H + rb"){0,6})?)(?![\w:])")
+MAC_RX = re.compile(rb"(?i)(?<![0-9a-f:\-])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:\-])")
+MAC_LOG_RX = re.compile(rb"(?i)(?<![0-9a-f:\-])(?:[0-9a-f]{2}:){11,13}[0-9a-f]{2}(?![0-9a-f:\-])")   # iptables/nft log: dst+src(+type)
+MAC_DOT_RX = re.compile(rb"(?i)(?<![0-9a-f.])[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(?![0-9a-f.])")
+EMAIL_RX = re.compile(rb"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63}){1,6}(?![A-Za-z0-9\-])")
+CLOUD_RX = [          # (pattern, placeholder kind, group to hide: 0 = the whole match)
+    (re.compile(rb"\bec2-\d{1,3}(?:-\d{1,3}){3}\.[A-Za-z0-9.\-]{1,80}\.amazonaws\.com\b"), b"HOST", 0),
+    (re.compile(rb"\bip-\d{1,3}(?:-\d{1,3}){3}\b"), b"HOST", 0),
+    (re.compile(rb"\bi-(?:[0-9a-f]{17}|[0-9a-f]{8})\b"), b"ID", 0),
+    (re.compile(rb"(arn:aws[a-z\-]{0,10}:[a-z0-9\-]{0,40}:[a-z0-9\-]{0,40}:)(\d{12})(?=:)"), b"ACCOUNT", 2),
+]
+_NOT_CARD = re.compile(rb"(?i)\b(?:id|ids|order|ref|reference|invoice|serial|tracking|ticket|txn|transaction|isbn|imei|phone|tel|sku|timestamp|ts|epoch|size|bytes|inode|pid|nonce|seq|offset)\W*[:=#]?\s*$")
+_CARD_LINE = re.compile(rb"(?i)\b(?:card|cvv2?|cvc2?|expir\w*|exp_?(?:month|year|date)|cardholder|card_?holder|visa|master\s?card|amex|pan)\b")
+
+
+def _card_network(d):
+    """A bare run of digits that is the right length for a real card network (Visa, Mastercard,
+    Amex, Discover, Diners, JCB, UnionPay). With the Luhn check this is a very rare accident."""
+    n = len(d)
+    if d[:1] == b"4" and n in (13, 16, 19):
+        return True
+    if n == 16 and (d[:2] in (b"51", b"52", b"53", b"54", b"55") or 2221 <= int(d[:4]) <= 2720):
+        return True
+    if n == 15 and d[:2] in (b"34", b"37"):
+        return True
+    if n in (16, 17, 18, 19) and (d[:4] == b"6011" or d[:2] == b"65" or 644 <= int(d[:3]) <= 649 or d[:2] == b"62" or 3528 <= int(d[:4]) <= 3589):
+        return True
+    return n == 14 and (d[:2] in (b"36", b"38") or 300 <= int(d[:3]) <= 305)
+
+
+_CARD_CTX = re.compile(rb"(?i)(?:card|cc|visa|master\s?card|amex|pan|payment|cvv|credit|debit)\W*(?:no|num|number)?\W*$")
+_CARD_RX = re.compile(rb"(?<![\d\-.])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{4,5}|\d{13,19})(?![\d\-]|\.\d)")
+
+# ---- who and where (private and up) --------------------------------------------
+HOME_RX = [          # group 2 is the user name; the slash after the folder stays
+    re.compile(rb"(/home/)(?!<USER)([^/\s:]+)"), re.compile(rb"(/Users/)(?!<USER)([^/\s:]+)"),
+    re.compile(rb"(/var/home/)(?!<USER)([^/\s:]+)"),
+    re.compile(rb"(?i)([A-Za-z]:\\Users\\)([^\\\s]+)"),
+]
+ROOTHOME_RX = re.compile(rb"(?<![\w.])/root\b")
+INTERNAL_RX = re.compile(
+    rb"(?i)(?<![A-Za-z0-9\-])[a-z0-9][a-z0-9\-]{0,62}(?:\.[a-z0-9][a-z0-9\-]{0,62}){0,6}"
+    rb"\.(?:local|localdomain|internal|lan|corp|intranet|home|lab|private|box|home\.arpa|mshome\.net|ts\.net)"
+    rb"(?![A-Za-z0-9\-]|\.[A-Za-z0-9])")
+GENERIC_USERS = frozenset(("bin", "usr", "var", "etc", "tmp", "dev", "sys", "run", "opt", "lib", "srv",
+                           "mnt", "src", "www", "log", "man", "ftp", "sync", "mail", "news", "root",
+                           "user", "users", "home", "admin", "test", "demo", "guest", "nobody"))
+
+# ---- domains and ports (public) --------------------------------------------------
+_TLDS = frozenset("""com net org io dev app co ai me us uk de fr nl eu ca au jp cn ru br ch se es it pl no fi dk be at cz
+info biz xyz tech online site cloud edu gov mil tv gg club store shop blog live systems network pro solutions services
+group company email host website space link world zone digital agency ltd inc llc gmbh press media today life work
+tools run wiki team network security software support center social studio design fun page one name
+mobi tel asia cat jobs travel museum coop aero""".split())
+PUBLIC_DOMAINS = (
+    "github.com", "githubusercontent.com", "gitlab.com", "google.com", "python.org", "pypi.org", "pythonhosted.org",
+    "npmjs.com", "npmjs.org", "nodejs.org", "ubuntu.com", "canonical.com", "debian.org", "kali.org", "archlinux.org",
+    "fedoraproject.org", "redhat.com", "centos.org", "rockylinux.org", "almalinux.org", "opensuse.org", "suse.com",
+    "alpinelinux.org", "docker.com", "docker.io", "microsoft.com", "kernel.org", "mozilla.org", "gnu.org",
+    "apache.org", "wikipedia.org", "stackoverflow.com", "readthedocs.io", "rust-lang.org", "crates.io",
+    "golang.org", "go.dev", "w3.org", "cloudflare.com", "example.com", "example.org", "example.net")
+_AMBIGUOUS_TLDS = frozenset("""pl it cc rs run name link page one pro site group work life today tools team zone space live fun
+network systems services solutions center company world design studio press media host website digital email agency
+support social security software wiki cat tel jobs travel museum coop aero asia mobi info biz club store shop blog
+online tech cloud press page""".split())
+_CODE_FIRST = frozenset("self this cls obj os sys np pd console window document math json re string args kwargs config conf settings data result res req err ctx app request response user".split())
+_DOTTED_RX = re.compile(rb"(?<![A-Za-z0-9\-.@])(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9\-])")
+# Ports (only when `--ports on`). A bare number is never a port; these are the places a port lives.
+_PORT_NOT_HOSTS = frozenset(b"line lines col column row pid tid uid gid id size offset count total time ts error code status at in port "
+                            b"version rev v len length index idx step try attempt retry exit rc".split())
+_COMMON_PORTS = frozenset((21, 22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995))
+_PORT_LISTEN = re.compile(rb"(\blisten[ \t]+(?:\[[^\]\s]*\]:|[^\s;:]+:)?)(\d{2,5})(?!\w|[.:]\d)")
+_PORT_LABEL = re.compile(rb"(\b(?:[A-Za-z0-9_.-]*[Pp][Oo][Rr][Tt][Ss]?|PORTS?)(?:[ \t]*[:=][ \t]*[\"']?|[ \t]+))(\d{2,5})(?!\w|[.:]\d)")
+_PORT_URL = re.compile(rb"(://(?:[^/\s@]*@)?(?:\[[^\]\s]*\]|[^/\s@:\]]+):)(\d{2,5})(?!\w|[.:]\d)")
+_PORT_HOSTPORT = re.compile(rb"(?<![\w.:/%-])((?:[A-Za-z_][\w.-]*|<[A-Z_]+(?:-\d+)?>|\d{1,3}(?:\.\d{1,3}){3}(?:%\w+)?|\*|\[[0-9A-Fa-f:.%\w]*\])):(\d{2,5})(?![\w:])")
+_PORT_MAP = re.compile(rb"(?:(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}|<IP(?:-\d+)?>|\*|\[[^\]\s]*\]):)?(\d{2,5}):(\d{2,5})(?:/(?:tcp|udp))?(?![\w:.])")
+_PORT_NUM = re.compile(rb"(?<![\d.])\d{2,5}(?![\d.])")
+PORT_RX = re.compile(rb"(<(?:IP|IPV6|DOMAIN|INTERNAL_HOST|HOST)(?:-\d+)?>):(\d{2,5})\b")
+# what you searched for or asked: access logs print it in the URL
+QUERY_RX = re.compile(rb"(?i)([?&](?:q|query|search|prompt|keywords?|term|text|message|question)=)([^&\s\"'#]+)")
+UUID_RX = re.compile(rb"(?i)(?<![0-9a-f\-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f\-])")
+
+# ---- generic random-looking strings -------------------------------------------
+_TOKEN_RX = re.compile(rb"(?<![A-Za-z0-9_\-+/<])[A-Za-z0-9_\-+/]{16,}={0,2}")
+_BUILTIN_SKIP = [
+    re.compile(rb"^\d{4}-\d{2}-\d{2}"), re.compile(rb"^\d{8}[T_\-]?\d{4,6}Z?$"), re.compile(rb"^\d+$"),
+    re.compile(rb"^[A-Za-z0-9\-_]*\d+\.\d+\.\d+"),
+    re.compile(rb"^\d{6,}[+.\-~]"),
+    # Kubernetes pod names: name-<hash>-<5 chars> in Kubernetes' own alphabet
+    re.compile(rb"^(?:[a-z][a-z0-9]*-)+[bcdfghjklmnpqrstvwxz2456789]{8,10}-[bcdfghjklmnpqrstvwxz2456789]{5}$"),
+]
+_ROOT_PATH_RX = re.compile(rb"^/(?:home|usr|var|etc|opt|tmp|mnt|srv|root|proc|sys|dev|run|boot|lib|lib64|bin|sbin|media|snap|nix)/[A-Za-z0-9._\-/]*$")
+_HEX_BEFORE = re.compile(rb"(?i)(?:sha\d{1,3}|md5|blake2\w*|digest|commit|tree|parent|merge|checksum|hash|image\s?id|container\s?id|fingerprint|revision)\s*[:=@]?\s*\(?$")
+_HEX_PATHDIR = re.compile(rb"/(?:overlay2|containers|image|volumes|\.git|objects|buildkit|snapshots|by-id|by-uuid|by-path)/[^\s]*$")
+_HEX_LISTING = re.compile(rb"^\s*[0-9a-fA-F]{32,128}\s+[* ]?\S")
+_PUBKEY_BEFORE = re.compile(rb"(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com)\s+$|(?:SHA256|MD5):$")
+_CAMEL_RX = re.compile(r"(?:[A-Z][a-z]{2,}|[a-z]{3,}|[0-9]{1,4}){3,}")
+_HEXCHARS = frozenset("0123456789abcdefABCDEF")
+
+
+def _entropy(s):
+    import math
+    n = len(s)
+    if n == 0:
+        return 0.0
+    c = Counter(s)
+    return -sum((v / n) * math.log2(v / n) for v in c.values())
+
+
+def _randomness(s):
+    """0..1: how close the string's entropy is to that of a random string of
+    the same length drawn from the same kind of alphabet."""
+    import math
+    n = len(s)
+    if n < 2:
+        return 0.0
+    if all(ch in _HEXCHARS for ch in s) and (s == s.lower() or s == s.upper()):
+        a = 16
+    else:
+        a = 0
+        if any(ch.islower() for ch in s):
+            a += 26
+        if any(ch.isupper() for ch in s):
+            a += 26
+        if any(ch.isdigit() for ch in s):
+            a += 10
+        a += len(set(ch for ch in s if ch in "+/-_"))
+    a = max(a, 2)
+    if n >= 2 * a:
+        top = math.log2(a) - (a - 1) / (2.0 * n * math.log(2))
+    else:
+        top = math.log2(n) - n / (2.0 * a * math.log(2))
+    return min(1.2, _entropy(s) / top) if top > 0 else 0.0
+
+
+def _wordy(p):
+    """Words joined by - or _ (Game-Win64-Shipping, Screenshot_20261128_004925):
+    an ordinary name, not a token. A random piece like Xk9f is not a word."""
+    parts = [x for x in re.split(r"[-_.]", p) if x]
+    return (len(parts) >= 2 and max(len(x) for x in parts) <= 14
+            and all(re.fullmatch(r"[A-Za-z]+[0-9]{0,4}|[0-9]{1,8}|[0-9]{1,4}[A-Za-z]{1,3}", x) for x in parts))
+
+
+def _packagey(s):
+    """lib-name-3t64, 8+5prealpha+1-17build2: lowercase, separators, few digits."""
+    if s.upper() == s or any(ch.isupper() for ch in s):
+        return False
+    digits = sum(ch.isdigit() for ch in s) / float(len(s))
+    if not any(ch in "-+." for ch in s):
+        # libqt5printsupport5t64: long runs of plain letters, few digits
+        longest = max(len(x) for x in re.findall(r"[a-z]+", s) or [""])
+        return longest >= 6 and digits < 0.26
+    return digits < 0.35
+
+
+def _alphabet_run(s):
+    """abcdefghijklmnop...: a run of consecutive characters is a constant, not a secret."""
+    run = best = 1
+    for x, y in zip(s, s[1:]):
+        run = run + 1 if ord(y) - ord(x) == 1 else 1
+        best = max(best, run)
+    return best >= 8
+
+
+def _b64_creds(tok):
+    """Base64 that decodes to user:password or key=value text is a credential."""
+    t = tok.rstrip(b"=")
+    if len(t) % 4 == 1 or not re.fullmatch(rb"[A-Za-z0-9+/\-_]+", t):
+        return False
+    try:
+        d = base64.b64decode(t.replace(b"-", b"+").replace(b"_", b"/") + b"=" * (-len(t) % 4))
+    except Exception:
+        return False
+    if not d or not all(32 <= c < 127 for c in d):
+        return False
+    return bool(re.fullmatch(rb"[\w.@\-]{1,64}:[^\s:]{4,}", d)
+                or re.search(rb"(?i)(?:pass|secret|token|key|user)\w*\s*[:=]\s*\S{4,}", d))
+
+
+def _kind(s):
+    if s.isdigit():
+        return "digits"
+    if all(ch in _HEXCHARS for ch in s) and (s == s.lower() or s == s.upper()):
+        return "hex"
+    if s.isalpha():
+        return "alpha"
+    return "mixed"
+
+
+def _names_regex(names):
+    """One regex for the names you told safeshell to hide. Case does not matter,
+    and - _ . or a space between words are interchangeable (client-acme,
+    ClientAcme, client_acme, 'Client Acme' all match)."""
+    alts = []
+    for raw in names:
+        s = raw.decode("utf-8", "ignore").strip() if isinstance(raw, bytes) else str(raw).strip()
+        if len(s) < 3:
+            continue
+        toks = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+|[^\W_]+", s)
+        if not toks:
+            continue
+        alts.append("[-_. ]?".join(re.escape(t) for t in toks))
+    if not alts:
+        return None
+    alts = sorted(set(alts), key=len, reverse=True)[:500]
+    return re.compile("|".join(alts).encode("utf-8"), re.I)
+
+
+def _secret_variants(value):
+    """The ways a secret value can appear on screen."""
+    out = {value}
+    out.add(urllib.parse.quote_from_bytes(value, safe=b"").encode())
+    for enc in (base64.b64encode(value), base64.urlsafe_b64encode(value)):
+        out.add(enc)
+        out.add(enc.rstrip(b"="))
+    return [v for v in out if len(v) >= 6]
+
+
+_GENERIC_HOSTS = frozenset("""ubuntu debian fedora centos rocky alma almalinux alpine arch archlinux kali mint raspberrypi localhost host
+server node docker linux user vagrant default workstation desktop laptop macbook ip""".split())
+_HOST_EXT = _FILEISH | frozenset("""pid sock db key pem crt cer csr tar tgz zip lock tmp swp out err cast png jpg gif svg pdf csv sql lua rb pl go rs
+c h cpp java class jar whl deb rpm img iso bin dat cache sample example template backup new tpl j2 env 0 1 2 3 4 5 6 7 8 9""".split())
+
+
+def _name_context_rx(names, host=False):
+    """Names of 4+ letters are hidden as whole words. Very short ones (vm, pi, bob)
+    only where they look like a name: user@vm, /home/bob/, vm:~$ ... not in prose.
+    host=True (the machine's own name) also takes a few trailing digits (labbox1) and the
+    domain after it (labbox.example.com, labbox.local), but not a file extension (labbox.log)."""
+    longn = sorted(set(n for n in names if len(n) >= 4), key=len, reverse=True)
+    shortn = sorted(set(n for n in names if len(n) < 4), key=len, reverse=True)
+    alts = []
+    if longn and host:
+        plain = [n for n in longn if n.lower() in _GENERIC_HOSTS]
+        rest = [n for n in longn if n.lower() not in _GENERIC_HOSTS]
+        sfx = rb"(?P<sfx>(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)"
+        if rest:
+            alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in rest) + rb")(?P<dig>\d{1,3})?" + sfx + rb"(?![A-Za-z0-9])")
+        if plain:                                         # ubuntu, debian...: also common words, so no digits
+            alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in plain) + rb")(?![A-Za-z0-9])")
+    elif longn:
+        alts.append(rb"(?<![A-Za-z0-9])(?i:" + b"|".join(re.escape(n.encode()) for n in longn) + rb")(?![A-Za-z0-9])")
+    if shortn:
+        sh = b"|".join(re.escape(n.encode()) for n in shortn)
+        alts.append(rb"(?<=[@/\[(~:=])(?:" + sh + rb")(?![A-Za-z0-9])")
+        alts.append(rb"(?<![A-Za-z0-9])(?:" + sh + rb")(?=[@:/\])$#])")
+    return re.compile(b"|".join(alts)) if alts else None
+
+
+def system_hostnames():
+    names = set()
+    try:
+        import socket
+        full = socket.gethostname().strip()
+        names.add(full)
+        names.add(full.split(".")[0])
+    except OSError:
+        pass
+    for path in ("/etc/hostname", "/etc/HOSTNAME", "/proc/sys/kernel/hostname"):
+        try:
+            with open(path) as f:
+                v = f.readline().strip()
+            names.add(v)
+            names.add(v.split(".")[0])
+        except OSError:
+            pass
+    for var in ("HOSTNAME", "HOST"):
+        v = os.environ.get(var, "").strip()
+        if v:
+            names.add(v)
+            names.add(v.split(".")[0])
+    try:                                                   # hostnamectl's pretty name: PRETTY_HOSTNAME="Alice's Laptop"
+        with open("/etc/machine-info") as f:
+            for line in f:
+                if line.startswith(("PRETTY_HOSTNAME=", "HOSTNAME=")):
+                    v = line.split("=", 1)[1].strip().strip("\"'")
+                    if v:
+                        names.add(v)
+    except OSError:
+        pass
+    try:                                                   # other names this machine answers to, from /etc/hosts
+        own = set(n.lower() for n in names if n)
+        with open("/etc/hosts") as f:
+            for line in f:
+                parts = line.split("#")[0].split()
+                if len(parts) >= 2 and own & set(p.lower() for p in parts[1:]):
+                    for p in parts[1:]:
+                        names.add(p)
+                        names.add(p.split(".")[0])
+    except OSError:
+        pass
+    skip = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback", "ip6-allnodes", "ip6-allrouters", "broadcasthost")
+    return sorted(n for n in names if len(n) >= 2 and n.lower() not in skip and not n.lower().startswith("ip6-"))
+
+
+def current_usernames():
+    names = set()
+    try:
+        import pwd
+        names.add(pwd.getpwuid(os.getuid()).pw_name)
+    except Exception:
+        pass
+    for var in ("USER", "LOGNAME", "SUDO_USER"):
+        if os.environ.get(var):
+            names.add(os.environ[var])
+    return sorted(n for n in names if len(n) >= 3 and n.lower() not in GENERIC_USERS)
+
+
+class Engine(object):
+    """Decides what to hide. Pure text in, text out (apart from a few counters),
+    so it can be tested without a terminal."""
+
+    def __init__(self, level="standard", known=(), secrets=(), allow=(), show_domains=(),
+                 hostnames=None, usernames=None, nonce=None, budget=1.0, aliases=False, keep_ranges=(), ports=False):
+        self.level = norm_level(level) or "standard"
+        self.rank = rank(self.level)
+        self.allow = list(allow)
+        self.show_domains = tuple(show_domains)
+        self.nonce = nonce
+        self.budget = budget
+        self.stats = Counter()
+        self.aliases = aliases
+        self.ports = ports
+        self._amap = {}
+        self._acount = {}
+        self._akey = os.urandom(32)                    # per-session key: the number table holds keyed digests, never the values
+        self.keep = []
+        for r in keep_ranges:
+            try:
+                self.keep.append(ipaddress.ip_network(r.decode() if isinstance(r, bytes) else r, strict=False))
+            except ValueError:
+                pass
+        self.in_block = 0
+        self._block_n = 0
+        self._blk_prev, self._blk_tail = 0, False
+        self._block_ph = b"<SSH_KEY>"
+        self.carry = False
+        self._bs = None                      # inside a hidden YAML block scalar: [indent of the key, lines hidden]
+        self._bs_ph = b"<REDACTED>"
+        self._bs_n = 0
+        self._nv = 0                         # "- name: DB_PASSWORD" seen: the next "value:" line is the secret
+        self.in_cert = False
+        self.learned = []
+        self.registered = []
+        self._dirty = False
+        self._mark = (b"\x1e" + nonce.encode() + b"\x1e") if nonce else None
+        self.names_rx = _names_regex(known)
+        self._origin = {}
+        self.secret_rx = None
+        self.set_secrets(secrets)
+        hn = system_hostnames() if hostnames is None else list(hostnames)
+        self.host_rx = None
+        if hn:
+            self.host_rx = _name_context_rx(hn, host=True)
+        un = current_usernames() if usernames is None else list(usernames)
+        self.user_rx = None
+        if un and self.rank >= 3:
+            self.user_rx = _name_context_rx(un)
+        self.gen = GEN[self.level]
+
+    # -- secrets registered at run time (secret NAME, environment variables) ------
+    def set_secrets(self, values):
+        reg = []
+        for v in values:
+            if isinstance(v, str):
+                v = v.encode("utf-8", "ignore")
+            if len(v) >= 6:
+                reg.append(v)
+        self.registered = reg
+        self._rebuild()
+
+    # -- helpers --------------------------------------------------------------------
+    _CASE_BLIND = frozenset((b"IP", b"IPV6", b"MAC", b"EMAIL", b"DOMAIN", b"INTERNAL_HOST", b"KNOWN", b"USER", b"HOST", b"UUID",
+                             b"ID", b"QUERY"))
+
+    def _ph(self, kind, value, stat="secrets"):
+        """The text that replaces a hidden value. With aliases on, EVERY kind of hidden
+        thing (secrets, hashes, keys, addresses, names...) is numbered: the same value
+        always gets the same number (<IP-1>, <REDACTED-2>...) so a viewer can follow
+        'this host talks to that host' without seeing the real thing. Only the hostname
+        of the machine you are on stays a plain <HOST>."""
+        if stat:
+            self.stats[stat] += 1
+        if not self.aliases:
+            return b"<" + kind + b">"
+        if kind in self._CASE_BLIND:
+            value = value.lower()
+        if kind == b"KNOWN":
+            value = re.sub(rb"[-_. ]", b"", value)         # client-acme, ClientAcme, client_acme are one name
+        key = (kind, hashlib.blake2b(bytes(value), key=self._akey, digest_size=16).digest())
+        n = self._amap.get(key)
+        if n is None:
+            n = self._acount[kind] = self._acount.get(kind, 0) + 1
+            if len(self._amap) > 50000:                    # long sessions: forget old values, never reuse a number
+                self._amap.clear()
+            self._amap[key] = n
+        return b"<" + kind + b"-" + str(n).encode() + b">"
+
+    def _subk(self, key, rx, kind, body, stat=None, group=0):
+        """Replace every match of rx (or just one group of it) with a numbered stand-in of this kind."""
+        def fn(m):
+            if group:
+                return m.group(0)[:m.start(group) - m.start()] + self._ph(kind, m.group(group), stat or key) + m.group(0)[m.end(group) - m.start():]
+            return self._ph(kind, m.group(0), stat or key)
+        return rx.sub(fn, body)
+
+    def _keep(self, addr):
+        if not self.keep:
+            return False
+        try:
+            ip = ipaddress.ip_address(addr.decode("ascii"))
+        except ValueError:
+            return False
+        return any(ip in net for net in self.keep if net.version == ip.version)
+
+    def _host_sub(self, m):
+        gi = m.re.groupindex
+        dig = m.group("dig") if "dig" in gi else None
+        sfx = (m.group("sfx") if "sfx" in gi else None) or b""
+        labels = sfx.split(b".")[1:] if sfx else []
+        if m.start() and m.string[m.start() - 1:m.start()] == b".":      # a middle label of someone else's domain
+            return b"<HOST>" + (dig or b"") + sfx
+        if dig and labels and labels[0].isdigit():                       # ubuntu22.04, labbox1.5: a version, leave it
+            return m.group(0)
+        tail = []
+        while labels and (labels[-1].decode("ascii", "ignore").lower() in _HOST_EXT or labels[-1].isdigit()):
+            tail.insert(0, labels.pop())
+        self.stats["hostname"] += 1
+        return b"<HOST>" + (b"." + b".".join(tail) if tail else b"")
+
+    def _sub(self, key, rx, rep, body):
+        body, n = rx.subn(rep, body)
+        if n:
+            self.stats[key] += n
+        return body
+
+    def _user_allowed(self, tok, word):
+        return any(rx.search(tok) or rx.search(word) for rx in self.allow)
+
+    # -- the pipeline for one line of text (no newline, no colour codes) ---------------
+    def redact(self, body, prompt=False):
+        if not body:
+            return body
+        host = b"<HOST>"
+        if self.secret_rx is not None:
+            body = self.secret_rx.sub(lambda m: self._ph(b"REDACTED", self._origin.get(m.group(0), m.group(0)), "secrets"), body)
+        if self.host_rx is not None:
+            body = self.host_rx.sub(self._host_sub, body)
+        if self.names_rx is not None and self.rank >= 2:      # level 1 = secrets + hostname only
+            body = self._subk("names", self.names_rx, b"KNOWN", body)
+        if self.user_rx is not None:
+            body = self._subk("private", self.user_rx, b"USER", body)
+        if not prompt:
+            for rx, rep in VENDOR:
+                body = rx.sub(lambda m, rep=rep: self._vend(m, rep), body)
+            for rx in _URL_CRED:
+                body = self._subk("secrets", rx, b"URL_CRED", body, group=2)
+            body = self._labels(body)
+            for _name, rx, grp in CMD_RULES:
+                body = self._cmd_rule(rx, grp, body)
+            body = self._cards(body)
+        if self.rank >= 2:
+            body = self._identity(body)
+        if self.rank >= 3:
+            body = self._private(body)
+        if self.rank >= 4:
+            body = self._public(body)
+        if self.ports and not prompt:
+            body = self._ports(body)
+        if not prompt:
+            body = self._generic(body)
+        return body
+
+    def _ports(self, body):
+        """Hide every port in the places a port lives, numbered when stand-ins are on."""
+        if b":" not in body and b"listen" not in body and b"ort" not in body and b"ORT" not in body:
+            return body
+
+        def ph(num):
+            return self._ph(b"PORT", num, "ports")
+
+        def lead(m):
+            return m.group(1) + ph(m.group(2))
+        body = _PORT_LISTEN.sub(lead, body)
+        body = _PORT_LABEL.sub(lead, body)
+        body = _PORT_URL.sub(lead, body)
+
+        def hostport(m):
+            host, num = m.group(1), m.group(2)
+            if host[:1].isalpha() or host[:1] == b"_":
+                low = host.lower()
+                if low in _PORT_NOT_HOSTS or (int(num) < 1024 and int(num) not in _COMMON_PORTS):
+                    return m.group(0)
+            return host + b":" + ph(num)
+        body = _PORT_HOSTPORT.sub(hostport, body)
+
+        def mapping(m):
+            before = body[:m.start()]
+            tail = before.rstrip()
+            if not (before[-1:] in (b'"', b"'") or tail.endswith((b" -p", b"--publish", b"--publish="))
+                    or re.match(rb"^\s*-\s*$", before)):
+                return m.group(0)                      # 10:30 and friends are not port mappings
+            return _PORT_NUM.sub(lambda n: ph(n.group(0)), m.group(0))
+        body = _PORT_MAP.sub(mapping, body)
+        return body
+
+    def _xml(self, body):
+        def fix(m):
+            st = _key_strength(m.group(1))
+            if st and _hide_value(st, m.group(2)):
+                self._learn(m.group(2))
+                return b"<" + m.group(1) + b">&lt;" + self._ph(b"REDACTED", m.group(2), "secrets")[1:-1] + b"&gt;</" + m.group(1) + b">"
+            return m.group(0)
+        return _XML_RX.sub(fix, body) if b"</" in body else body
+
+    def _nv_inline(self, body):
+        def fix(m):
+            if _key_strength(m.group(2)) < 2:
+                return m.group(0)
+            v = m.group(4).strip(b"\"'")
+            if not v:
+                return m.group(0)
+            return m.group(1) + m.group(2) + m.group(3) + self._ph(b"REDACTED", _vkey(m.group(4)), "secrets")
+        return _NV_INLINE.sub(fix, body) if b"value" in body.lower() else body
+
+    def _labels(self, body):
+        body = self._nv_inline(body)
+        body = self._xml(body)
+        if b"=" not in body and b":" not in body:
+            return body
+        out, last, n = [], 0, 0
+        for m in _LABEL_RX.finditer(body):
+            if m.start() < last:
+                continue
+            st = _key_strength(m.group(1))
+            if not st:
+                continue
+            vs = m.end()
+            rest = body[vs:]
+            if not rest.strip():
+                continue
+            head = rest.lstrip()
+            if head.startswith(b"<") and b">" in head[:26]:
+                continue                                    # already a placeholder
+            ve = len(body)
+            if b"=" in m.group(2):
+                q = _QUERY_NEXT.search(body, vs + 1)
+                if q:
+                    ve = q.start()                          # ...&other=param keeps going
+            # a value inside quotes ends at the closing quote: keep "...", and the JSON around it
+            qc = m.group(2)[-1:] if m.group(2)[-1:] in (b'"', b"'") else body[max(0, m.start(1) - 1):m.start(1)]
+            if qc in (b'"', b"'"):
+                close = body.find(qc, vs)
+                if vs < close < ve:
+                    ve = close - 1 if body[close - 1:close] == b"\\" else close
+            val = body[vs:ve]
+            if not _hide_value(st, val):
+                continue
+            self._learn(val)
+            out.append(body[last:vs])
+            out.append(self._ph(b"REDACTED", _vkey(val), "secrets"))
+            last = ve
+            n += 1
+        if not n:
+            return body
+        out.append(body[last:])
+        return b"".join(out)
+
+    # a value that was caught once is hidden everywhere it shows up afterwards
+    def _learn(self, val):
+        m = _VAL_FIRST.match(val.lstrip(b" \t\"'"))
+        if not m:
+            return
+        v = m.group(0).strip(b"()[]{}<>,.")
+        vt = v.decode("utf-8", "ignore")
+        plain_word = vt.isalpha() and (vt.islower() or vt.isupper() or vt.istitle()) and len(vt) < 14
+        if (len(v) >= 8 and vt.lower() not in _BENIGN_VALUES and not plain_word
+                and vt.lower() not in _SCHEMES and v not in self.learned):
+            self.learned.append(v)
+            if len(self.learned) > 300:
+                self.learned.pop(0)
+            self._dirty = True
+
+    def _vend(self, m, rep):
+        g = m.group(0)
+        if len(g) >= 12:
+            self._learn(g)
+        return self._ph(rep[1:-1], g, "secrets")
+
+    def _rebuild(self):
+        self._dirty = False
+        vals = list(self.registered) + list(self.learned)
+        variants = []
+        self._origin = {}
+        for v in vals:
+            for x in _secret_variants(v):
+                variants.append(x)
+                self._origin.setdefault(x, v)
+        variants = sorted(set(variants), key=len, reverse=True)[:2000]
+        self.secret_rx = re.compile(b"|".join(re.escape(v) for v in variants)) if variants else None
+
+    def _cmd_rule(self, rx, grp, body):
+        def fix(m):
+            s, e = m.start(grp) - m.start(), m.end(grp) - m.start()
+            g = m.group(0)
+            self._learn(g[s:e])
+            return g[:s] + self._ph(b"REDACTED", _vkey(g[s:e]), "secrets") + g[e:]
+        return rx.sub(fix, body)
+
+    def _cards(self, body):
+        def luhn(m):
+            s = re.sub(rb"\D", b"", m.group(0))
+            if not 13 <= len(s) <= 19:
+                return m.group(0)
+            if s == m.group(0).strip():
+                before = body[max(0, m.start() - 40):m.start()]
+                if _NOT_CARD.search(before) or not (_CARD_CTX.search(before) or _CARD_LINE.search(body) or _card_network(s)):
+                    return m.group(0)     # a bare long number (order id, byte count) is not a card
+            total, alt = 0, False
+            for ch in reversed(s):
+                d = ch - 48
+                if alt:
+                    d *= 2
+                    if d > 9:
+                        d -= 9
+                total += d
+                alt = not alt
+            if total % 10 == 0:
+                return self._ph(b"CC", s, "secrets")
+            return m.group(0)
+        return _CARD_RX.sub(luhn, body)
+
+    # standard: network identity -------------------------------------------------------
+    def _identity(self, body):
+        body = EMAIL_RX.sub(lambda m: self._ph(b"EMAIL", m.group(0), "network"), body)
+        for rx, kind, grp in CLOUD_RX:
+            body = self._subk("network", rx, kind, body, group=grp)
+
+        def ip4(m):
+            t = m.group(0)
+            a = t.split(b"/")[0]
+            if b"/" in t and int(t.split(b"/")[1]) <= 16 and t.split(b"/")[0].endswith(b".0.0"):
+                return t                      # generic range like 10.0.0.0/8
+            pre = body[max(0, m.start() - 14):m.start()].lower()
+            if (_PKG_LINE.match(body) or _VER_OP.search(pre) or t.startswith(b"169.254.") or _VER_BEFORE.search(pre) or (pre[-1:].isalpha() if pre else False) or pre[-1:] in (b"-", b"_")
+                    or _VER_AFTER.match(body[m.end():m.end() + 3])):
+                return t                      # version 10.0.19.1, libfoo-1.2.3.4, 1.2.3.4-1
+            parts = [int(x) for x in a.split(b".")]
+            # harmless on purpose: loopback, 0.0.0.0, netmasks, multicast, documentation ranges
+            if (parts[0] == 127 or a == b"0.0.0.0" or parts[0] == 255 or 224 <= parts[0] <= 239
+                    or parts[:3] in ([192, 0, 2], [198, 51, 100], [203, 0, 113])):
+                return t
+            if self._keep(a):
+                return t                      # a range the user chose to leave visible
+            return self._ph(b"IP", a, "network")
+
+        def ip6(m):
+            t = m.group(0)
+            low = t.lower()
+            if t in (b"::1", b"::") or low.startswith(b"2001:db8:") or low.startswith(b"2001:db8::"):
+                return t
+            if self._keep(t):
+                return t
+            return self._ph(b"IPV6", low, "network")
+
+        def mac(m):
+            t = m.group(0).lower()
+            if t.replace(b":", b"").replace(b"-", b"") in (b"ffffffffffff", b"000000000000"):
+                return m.group(0)
+            return self._ph(b"MAC", t, "network")
+
+        body = MAC_LOG_RX.sub(lambda m: self._ph(b"MAC", m.group(0).lower(), "network"), body)
+        body = IPV4_RX.sub(ip4, body)
+        body = IPV6_RX.sub(ip6, body)
+        body = MAC_RX.sub(mac, body)
+        body = MAC_DOT_RX.sub(lambda m: self._ph(b"MAC", m.group(0).lower(), "network"), body)
+        return body
+
+    # private: who and where ---------------------------------------------------------------
+    def _private(self, body):
+        for rx in HOME_RX:
+            body = self._subk("private", rx, b"USER", body, group=2)
+        body = INTERNAL_RX.sub(lambda m: self._ph(b"INTERNAL_HOST", m.group(0), "private"), body)
+        body = self._subk("private", QUERY_RX, b"QUERY", body, group=2)
+        return body
+
+    # public: domains, ports, UUIDs ------------------------------------------------------------
+    def _public(self, body):
+        show = PUBLIC_DOMAINS + self.show_domains
+
+        def dom(m):
+            t = m.group(0)
+            low = t.lower().decode("ascii", "ignore")
+            tld = low.rsplit(".", 1)[1]
+            if tld not in _TLDS:
+                return t
+            pre2 = body[max(0, m.start() - 2):m.start()]
+            if pre2[-1:] == b"/" and pre2 != b"//":
+                return t                                # a path, not a URL
+            nxt = body[m.end():m.end() + 1]
+            if nxt in (b"(", b"[") or low.split(".")[0] in _CODE_FIRST:
+                return t                                # code: self.run(), os.name
+            if tld in _AMBIGUOUS_TLDS and low.count(".") < 2 and not (pre2 == b"//" or low.startswith("www.")):
+                return t                                # file.page, notes.team: too word-like alone
+            for p in show:
+                if low == p or low.endswith("." + p):
+                    return t
+            return self._ph(b"DOMAIN", t, "public")
+        body = _DOTTED_RX.sub(dom, body)
+        if not self.ports:
+            body = PORT_RX.sub(lambda m: m.group(1) + b":" + self._ph(b"PORT", m.group(2), "public"), body)
+
+        def uuid(m):
+            before = body[max(0, m.start() - 24):m.start()].lower()
+            if before.endswith((b"uuid=", b"uuid:", b"/by-uuid/", b"uuid ")):
+                return m.group(0)
+            return self._ph(b"UUID", m.group(0), "public")
+        body = UUID_RX.sub(uuid, body)
+        return body
+
+    # random-looking strings ---------------------------------------------------------------------
+    def _generic(self, body):
+        if len(body) < 16:
+            return body
+        out, last, n = [], 0, 0
+        for m in _TOKEN_RX.finditer(body):
+            s, e = m.span()
+            tok = m.group(0)
+            core = tok.rstrip(b"=")
+            if len(core) < 16:
+                continue
+            if self.allow and self._user_allowed(tok, self._word_around(body, s, e)):
+                continue
+            rep = self._judge(core, body, s)
+            if rep is None:
+                continue
+            out.append(body[last:s])
+            out.append(rep + tok[len(core):])
+            last = e
+            n += 1
+        if not n:
+            return body
+        out.append(body[last:])
+        self.stats["tokens"] += n
+        return b"".join(out)
+
+    @staticmethod
+    def _word_around(body, start, end):
+        """The whole whitespace/quote-delimited word around a candidate (for allow_patterns)."""
+        stop = frozenset(b" \t\"',;)(")
+        a, b = start, end
+        while a > 0 and body[a - 1] not in stop and body[a - 1] != 61:     # 61 is '='
+            a -= 1
+        while b < len(body) and body[b] not in stop:
+            b += 1
+        return body[a:b]
+
+    def _judge(self, core, body, start):
+        """Return the placeholder to use for this candidate, or None to leave it."""
+        for rx in _BUILTIN_SKIP:
+            if rx.search(core):
+                return None
+        if self.rank < 4 and _PUBKEY_BEFORE.search(body[max(0, start - 40):start]):
+            return None
+        if b"/" in core:
+            return self._judge_path(core)
+        txt = core.decode("ascii", "ignore")
+        if len(core) >= 16 and _b64_creds(core):
+            return self._ph(b"TOKEN", core, None)
+        if _wordy(txt) or _packagey(txt) or _alphabet_run(txt):
+            return None
+        if not self._piece_secret(txt, body, start):
+            return None
+        return self._ph(b"TOKEN" if len(core) < 32 else b"LONG_STRING_REDACTED", core, None)
+
+    def _piece_secret(self, txt, body=None, start=0):
+        g = self.gen
+        n = len(txt)
+        kind = _kind(txt)
+        if kind == "digits":
+            return False
+        if kind == "hex":
+            if g["hex"] is None or n < g["hex"]:
+                return False
+            if body is not None and self._hex_benign(body, start):
+                return False
+            return True
+        if kind == "alpha":
+            if n < g["alpha"] or _CAMEL_RX.fullmatch(txt):
+                return False
+            return _randomness(txt) >= g["alpha_score"]
+        if n < g["mixed"]:
+            return False
+        if _CAMEL_RX.fullmatch(txt.strip("+_-")):
+            return False
+        return _randomness(txt) >= g["mixed_score"]
+
+    @staticmethod
+    def _hex_benign(body, start):
+        """Hex that is probably a hash on purpose: commit ids, checksum listings,
+        container layer paths..."""
+        before = body[max(0, start - 48):start]
+        if _HEX_BEFORE.search(before) or _HEX_PATHDIR.search(before) or re.search(rb"/\S*\s+$", before):
+            return True
+        if start <= 8 and _HEX_LISTING.match(body):
+            return True
+        return False
+
+    def _judge_path(self, core):
+        g = self.gen
+        sys_path = bool(_ROOT_PATH_RX.match(core))
+        if sys_path and core.startswith((b"/dev/", b"/proc/", b"/sys/")):
+            return None
+        txt = core.decode("ascii", "ignore")
+        # base64 that happens to hold slashes: judge the whole thing
+        if (b"-" not in core and b"_" not in core and len(txt) >= max(g["mixed"], 28) and re.fullmatch(r"[A-Za-z0-9/+]+", txt)
+                and any(c.isdigit() for c in txt) and any(c.islower() for c in txt) and any(c.isupper() for c in txt)
+                and _randomness(txt.replace("/", "")) >= g["mixed_score"]):
+            return self._ph(b"TOKEN" if len(core) < 32 else b"LONG_STRING_REDACTED", core, None)
+        pieces = core.split(b"/")
+        res, hit = [], False
+        for p in pieces:
+            s = p.decode("ascii", "ignore")
+            if len(p) >= 16 and not _wordy(s) and not any(rx.search(p) for rx in _BUILTIN_SKIP) \
+                    and not (sys_path and re.fullmatch(r"[0-9a-f]+", s)) and self._piece_secret(s):
+                res.append(self._ph(b"TOKEN" if len(p) < 32 else b"LONG_STRING_REDACTED", p, None))
+                hit = True
+            else:
+                res.append(p)
+        return b"/".join(res) if hit else None
+
+    # -- a whole line, with its line ending, colours, key blocks, unredact marker -----------------
+    _LINE_RX = re.compile(rb"^(.*?)(\r?\n|\r)$", re.S)
+    _BEGIN_KEY = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+    _END_KEY = re.compile(rb"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+
+    _KEY_HEADER = re.compile(rb"(?i)^(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID|Key-Id)\s*:")
+    _B64_ONLY = re.compile(rb"^[A-Za-z0-9+/=_\-]+$")
+
+    def _key_body_line(self, body):
+        """Inside a private key: is this line still part of it (base64 text, a header, a blank line)?"""
+        t = ANSI_NOISE.sub(b"", body).strip()
+        if not t or self._KEY_HEADER.match(t):
+            return True
+        if len(t) > 400 or not self._B64_ONLY.match(t):
+            return False
+        if self._blk_tail:                     # a short last line was already seen, and no END line followed
+            return False
+        if len(t) >= 20 or re.search(rb"[=+/]", t):
+            self._blk_prev = len(t)
+            return True
+        if self._blk_prev >= 40:               # the short last line of the key
+            self._blk_tail = True
+            return True
+        return False
+
+    def redact_line(self, line):
+        m = self._LINE_RX.match(line)
+        body, end = (m.group(1), m.group(2)) if m else (line, b"")
+        if self._mark and body.startswith(self._mark):
+            return body[len(self._mark):] + end          # `| unredact`
+        try:
+            with _Budget(self.budget):
+                out = self._line(body)
+        except _Timeout:
+            self.stats["withheld"] += 1
+            return WITHHELD + end
+        except Exception:
+            self.stats["withheld"] += 1
+            return WITHHELD + end
+        if self._dirty:
+            self._rebuild()
+        return out + end
+
+    def _line(self, body):
+        if self.in_cert:                       # public certificates and public keys are not secret
+            if _END_PUB.search(body):
+                self.in_cert = False
+            return body
+        if _BEGIN_PUB.search(body) and not _END_PUB.search(body):
+            self.in_cert = True
+            return body
+        if self.in_block:
+            if self._END_KEY.search(body):
+                self.in_block = 0
+                return self._block_ph
+            if self._key_body_line(body):
+                self.in_block += 1
+                if self.in_block > 3000:
+                    self.in_block = 0
+                return self._block_ph
+            self.in_block = 0                  # not key material: the block was cut short (head, ^C...). Show this line normally.
+        m = self._BEGIN_KEY.search(body)
+        if m:
+            self._block_n += 1
+            self._blk_prev, self._blk_tail = 0, False
+            self._block_ph = self._ph(b"SSH_KEY", b"block-%d" % self._block_n, "secrets")
+            if not self._END_KEY.search(body, m.end()):
+                self.in_block = 1
+            return body[:m.start()] + self._block_ph
+        plain = ANSI_NOISE.sub(b"", body)
+        if self._bs is not None:         # lines of a `password: |` block
+            if not plain.strip():
+                return body
+            ind = len(plain) - len(plain.lstrip(b" \t"))
+            if ind > self._bs[0] and self._bs[1] < 400:
+                self._bs[1] += 1
+                return plain[:ind] + self._bs_ph
+            self._bs = None
+        mb = _BLOCK_SCALAR.match(plain)
+        if mb and _key_strength(mb.group(3)) >= 1:
+            self._bs_n += 1
+            self._bs = [len(mb.group(1)), 0]
+            self._bs_ph = self._ph(b"REDACTED", b"block-scalar-%d" % self._bs_n, "secrets")
+            return plain[:mb.start(4)] + self._bs_ph
+        if self._nv:                     # k8s / compose / JSON:  name: DB_PASSWORD  then  value: ...
+            mv = _NV_VALUE.match(plain)
+            if mv and mv.group(2).strip(b" \t\"'"):
+                self._nv = 0
+                return mv.group(1) + self._ph(b"REDACTED", _vkey(mv.group(2)), "secrets") + mv.group(3)
+            self._nv = 0 if re.search(rb"valueFrom|secretKeyRef|configMapKeyRef", plain) else self._nv - 1
+        mn = _NV_NAME.match(plain)
+        if mn and _key_strength(mn.group(1)) >= 2:
+            self._nv = 3
+        if self.carry:                   # "Password:" on the line above, value on this one
+            self.carry = False
+            if plain.strip() and len(plain.split()) == 1 and len(plain) <= 300 and b"=" not in plain and b":" not in plain:
+                return self._ph(b"REDACTED", plain.strip(), "secrets")
+        m2 = _EMPTY_LABEL.search(plain)
+        if m2 and b":" in plain[m2.end(1):] and _key_strength(m2.group(1)) >= 2:
+            self.carry = True
+        probe = _fold(plain)             # fullwidth letters, zero-width characters
+        cleaned = self.redact(probe)
+        # nothing hidden: keep the original (and its colours). something hidden: show the cleaned line
+        return cleaned if cleaned != probe else body
+
+    def redact_partial(self, body):
+        """Half a line (output that has not ended yet). No line-to-line state."""
+        if self._mark and body.startswith(self._mark):
+            return body[len(self._mark):]
+        try:
+            with _Budget(self.budget):
+                m = self._BEGIN_KEY.search(body)
+                if m:
+                    return body[:m.start()] + self._ph(b"SSH_KEY", body[m.start():], "secrets")
+                plain = ANSI_NOISE.sub(b"", body)
+                probe = _fold(plain)
+                cleaned = self.redact(probe)
+                return cleaned if cleaned != probe else body
+        except Exception:
+            self.stats["withheld"] += 1
+            return WITHHELD
+
+    def add_secret(self, value):
+        """A value you told safeshell about while it runs (the secret command)."""
+        if len(value) >= 6 and value not in self.registered:
+            self.registered.append(value)
+            self._dirty = True
+            self._rebuild()
+
+    def reset_block(self):
+        """A new command or a new prompt: forget any half-finished multi-line secret."""
+        self.in_block = 0
+        self.carry = False
+        self._bs = None
+        self._nv = 0
+
+    # -- the shell prompt: keep colours, hide what is inside ----------------------------------------------
+    _SPLIT_ANSI = re.compile(rb"(\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))")
+
+    def redact_prompt(self, raw):
+        try:
+            with _Budget(self.budget):
+                parts = self._SPLIT_ANSI.split(raw)
+                out = []
+                for i, part in enumerate(parts):
+                    if i % 2 == 0:                                   # plain text
+                        out.append(self.redact(part, prompt=True))
+                    elif part.startswith(b"\x1b]") and part[2:3] in b"012" and part[3:4] == b";":
+                        head, body, tail = part[:4], part[4:], b""   # window title: hide inside it
+                        if body.endswith(b"\x07"):
+                            body, tail = body[:-1], b"\x07"
+                        elif body.endswith(b"\x1b\\"):
+                            body, tail = body[:-2], b"\x1b\\"
+                        out.append(head + self.redact(body, prompt=True) + tail)
+                    else:
+                        out.append(part)
+                # the shell wrote the level it started with; show the level in force now
+                return re.sub(rb"\[ss:[1-4]\] ", b"[ss:%d] " % rank(self.level), b"".join(out), count=1)
+        except (_Timeout, Exception):
+            self.stats["withheld"] += 1
+            return b"<PROMPT>"
+
+    def summary(self):
+        return dict(self.stats)
+
+
+_ZW = re.compile("[\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]")
+
+
+def _fold(b):
+    """Undo cheap disguises before looking: fullwidth letters become ASCII and
+    invisible characters are dropped. Pure ASCII lines pass through untouched."""
+    if not any(c >= 0x80 for c in b):
+        return b
+    try:
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b
+    f = unicodedata.normalize("NFKC", _ZW.sub("", t))
+    return f.encode("utf-8") if f != t else b
+
+
+_BEGIN_PUB = re.compile(rb"-----BEGIN (?:TRUSTED )?(?:CERTIFICATE|PUBLIC KEY|X509 CRL|CERTIFICATE REQUEST)-----")
+_END_PUB = re.compile(rb"-----END (?:TRUSTED )?(?:CERTIFICATE|PUBLIC KEY|X509 CRL|CERTIFICATE REQUEST)-----")
+_BLOCK_SCALAR = re.compile(rb"""^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.\-]{2,80})\2[ \t]*:[ \t]*([|>][+-]?[0-9]?)[ \t]*(?:#.*)?$""")
+_NV_NAME = re.compile(rb"""^[ \t]*(?:-[ \t]+)?["']?(?:name|key)["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_.\-]{2,80})["']?[ \t]*,?[ \t]*$""", re.I)
+_NV_VALUE = re.compile(rb"""^([ \t]*(?:-[ \t]+)?["']?value["']?[ \t]*:[ \t]*)(.*?)([ \t]*,?[ \t]*)$""", re.I)
+_NV_INLINE = re.compile(rb"""(["']?(?:name|key)["']?[ \t]*:[ \t]*["']?)([A-Za-z0-9_.\-]{2,80})(["']?[ \t]*,[ \t]*["']?value["']?[ \t]*:[ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s,}\]]+)""", re.I)
+_EMPTY_LABEL = re.compile(rb"(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]{2,80})[ \t]*[:=][ \t]*$")
+_VER_BEFORE = re.compile(rb"(?:version|ver|rev|release|build|python|node|go|gcc|clang|kernel|linux|openssl|sdk|libc|v)[ =:]*$")
+_VER_OP = re.compile(rb"(?:==|>=|<=|~=|!=|===)\s*$")
+_PKG_LINE = re.compile(rb"^\s*[\w.\-]+(?:\[[\w,\-]+\])?\s{2,}[\d][\w.+\-]*\s*(?:\S+)?\s*$")
+_VER_AFTER = re.compile(rb"^(?:-\d(?!\d*\.)|~|\+[a-z]|[a-z])")
+ANSI_NOISE = re.compile(rb"\x1b\[[0-9;:]*[mK]")
+
+
+# =============================================================================
+# Stream: bytes from the shell -> bytes for the screen
+# =============================================================================
+# The shell is started with small hooks (see SHELL_HOOKS) that print private
+# markers around the prompt, so safeshell can tell the prompt, what you type
+# and a command's output apart:
+#     ESC ] 7770 ; P BEL   prompt starts      ESC ] 7770 ; E BEL   prompt ends, you type
+#     ESC ] 7770 ; C BEL   a command starts   ESC ] 7770 ; S ; base64 BEL   hide this value
+# Without the markers (other shells) everything is treated as output.
+MARKER_RX = re.compile(rb"\x1b\]7770;([PECSR])(?:;([A-Za-z0-9+/=]*))?\x07")
+_MARKER_PREFIX = b"\x1b]7770;"
+ALT_ON = (b"\x1b[?1049h", b"\x1b[?1047h", b"\x1b[?47h")
+ALT_OFF = (b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l")
+_EOL = re.compile(rb"\r\n|\n|\r(?!\Z)")
+_TRAIL = re.compile(rb"\S+\Z")
+ERASE_LINE = b"\r\x1b[2K"
+
+
+class Stream(object):
+    OUT, PROMPT, INPUT, RAW = "out", "prompt", "input", "raw"
+
+    def __init__(self, engine, flush_after=0.12):
+        self.e = engine
+        self.flush_after = flush_after
+        self.state = self.OUT
+        self.cur = b""            # the unfinished line of output
+        self.shown = b""          # the part of it already on screen (already redacted)
+        self.prompt = b""
+        self.typed = b""          # what you typed on this command line
+        self.tail = b""           # half a marker from the end of the last chunk
+        self.markers = False
+        self.last_in = b""
+        self.last_emit = time.time()
+        self._flushed_cur = None
+        self.refresh = None       # called at every new prompt: picks up settings you just changed
+
+    # -- public ---------------------------------------------------------------
+    def note_input(self, data):
+        self.last_in = data if len(data) < 64 else b""
+
+    def pending(self):
+        return bool(self.cur) and self.state == self.OUT
+
+    def feed(self, data):
+        try:
+            out = self._feed(data)
+        except Exception:
+            self.e.stats["withheld"] += 1
+            self.cur = self.shown = self.prompt = b""
+            out = b"[safeshell: internal error, output withheld]\r\n"
+        if out:
+            self.last_emit = time.time()
+        return out
+
+    def maybe_flush(self, now=None):
+        now = now or time.time()
+        if self.pending() and now - self.last_emit >= self.flush_after:
+            try:
+                out = self._flush(final=(self.cur == self._flushed_cur))
+            except Exception:
+                self.cur = self.shown = b""
+                out = b"[safeshell: internal error, output withheld]\r\n"
+            self._flushed_cur = self.cur
+            self.last_emit = now
+            return out
+        return b""
+
+    def finish(self):
+        """The shell ended: show whatever is left."""
+        out = self._flush(final=True, close=True) if self.cur else b""
+        if self.state == self.PROMPT and self.prompt:
+            out += self.e.redact_prompt(self.prompt)
+            self.prompt = b""
+        return out
+
+    # -- markers ----------------------------------------------------------------
+    def _feed(self, data):
+        data = self.tail + data
+        self.tail = b""
+        i = data.rfind(b"\x1b")
+        if i != -1 and i >= len(data) - 4096:
+            frag = data[i:]
+            if (_MARKER_PREFIX.startswith(frag) or (frag.startswith(_MARKER_PREFIX) and b"\x07" not in frag
+                                                    and len(frag) < 4096)):
+                self.tail, data = frag, data[:i]
+        out, pos = [], 0
+        for m in MARKER_RX.finditer(data):
+            out.append(self._segment(data[pos:m.start()]))
+            out.append(self._marker(m))
+            pos = m.end()
+        out.append(self._segment(data[pos:]))
+        return b"".join(out)
+
+    def _marker(self, m):
+        kind = m.group(1)
+        self.markers = True
+        if kind == b"P":
+            if self.refresh:
+                try:
+                    self.refresh()
+                except Exception:
+                    pass
+            out = self._flush(final=True, close=True) if self.cur else b""
+            self.e.reset_block()
+            self.state, self.prompt, self.typed = self.PROMPT, b"", b""
+            return out
+        if kind == b"E":
+            out = self.e.redact_prompt(self.prompt)
+            self.state, self.prompt = self.INPUT, b""
+            return out
+        if kind == b"C":
+            self.e.reset_block()
+            self.state = self.OUT
+            return b""
+        if kind == b"S":
+            try:
+                self.e.add_secret(base64.b64decode(m.group(2) or b""))
+            except Exception:
+                pass
+        return b""
+
+    def _learn_typed(self, raw):
+        """A secret you type (export TOKEN=..., mysql -p...) is hidden whenever it is
+        printed later, even without its label. What you typed stays on screen."""
+        chars = []
+        for c in re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", raw):
+            if c in (8, 127):
+                if chars:
+                    chars.pop()
+            else:
+                chars.append(c)
+        line = bytes(bytearray(chars))
+        if len(line) > 4:
+            was, self.e.aliases = self.e.aliases, False        # learning only: do not use up any stand-in numbers
+            try:
+                self.e.redact(_fold(line))
+            except Exception:
+                pass
+            finally:
+                self.e.aliases = was
+
+    # -- by state ------------------------------------------------------------------
+    def _segment(self, b):
+        if not b:
+            return b""
+        if self.state == self.RAW:
+            for a in ALT_OFF:
+                j = b.find(a)
+                if j != -1:
+                    self.state = self.OUT
+                    return b[:j + len(a)] + self._segment(b[j + len(a):])
+            return b
+        if self.state == self.PROMPT:
+            self.prompt += b
+            if len(self.prompt) > 8192:                 # no end marker: treat as output
+                b, self.prompt, self.state = self.prompt, b"", self.OUT
+                return self._out(b)
+            return b""
+        if self.state == self.INPUT:
+            j = b.find(b"\n")
+            if j == -1:
+                self.typed += b
+                return b                                 # what you type shows as you type it
+            self._learn_typed(self.typed + b[:j])
+            self.typed = b""
+            self.state = self.OUT
+            return b[:j + 1] + self._out(b[j + 1:])
+        return self._out(b)
+
+    def _out(self, b):
+        if not b:
+            return b""
+        if not self.markers and self.last_in and b == self.last_in:
+            return b                                     # echo of your own typing (shells without markers)
+        for a in ALT_ON:                                  # full-screen program: not filtered, see SECURITY.md
+            j = b.find(a)
+            if j != -1:
+                head = self._lines(b[:j]) + (self._flush(final=True, close=True) if self.cur else b"")
+                self.state = self.RAW
+                return head + b[j:j + len(a)] + self._segment(b[j + len(a):])
+        return self._lines(b)
+
+    def _lines(self, b):
+        data = self.cur + b
+        out = []
+        while True:
+            m = _EOL.search(data)
+            if not m:
+                break
+            out.append(self._finish(data[:m.end()]))
+            data = data[m.end():]
+        self.cur = data
+        if len(self.cur) > 4000:                          # a very long line with no end: cut it here
+            out.append(self._flush(final=True, close=True))
+        return b"".join(out)
+
+    def _finish(self, line):
+        red = self.e.redact_line(line)
+        shown, self.cur, self.shown = self.shown, b"", b""
+        self._flushed_cur = None
+        if not shown:
+            return red
+        end = b"\r\n" if red.endswith(b"\r\n") else (red[-1:] if red[-1:] in (b"\n", b"\r") else b"")
+        body = red[:len(red) - len(end)]
+        if body.startswith(shown):
+            return body[len(shown):] + end
+        return ERASE_LINE + red                           # what we showed turned out to need hiding: redraw
+
+    def _flush(self, final, close=False):
+        text = self.cur
+        if not text:
+            return b""
+        if (self.e.in_block or self.e.carry or self.e._bs is not None or self.e._nv) and not close:
+            return b""                                    # inside a key block, or a value is expected: wait for the line end
+        hold = b""
+        if not final:
+            m = _TRAIL.search(text)
+            if m:
+                hold = m.group(0)                         # the last word may still be growing
+        ready = text[:len(text) - len(hold)]
+        if not ready:
+            return b""
+        red = self.e.redact_partial(ready)
+        if red == self.shown:
+            out = b""
+        elif red.startswith(self.shown):
+            out = red[len(self.shown):]
+        else:
+            out = ERASE_LINE + red
+        self.shown = red
+        if close:                                         # the line is over: forget it
+            self.cur = self.shown = b""
+        return out
+
+
+# =============================================================================
+# The protected shell
+# =============================================================================
+def _unredact_present():
+    return True
+
+
+SHELL_HOOKS_BASH = r"""
+# --- safeshell hooks (generated; nothing in your own files was changed) ---
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+__ss_wrap() {
+  case "$PS1" in
+    *7770\;P*) ;;
+    *) PS1="\[\e]7770;P\a\]${SAFESHELL_TAG}${PS1}\[\e]7770;E\a\]" ;;
+  esac
+}
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+  PROMPT_COMMAND+=(__ss_wrap)
+else
+  PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }__ss_wrap"
+fi
+PS0="${PS0-}"$'\e]7770;C\a'
+secret() {
+  [ -n "$1" ] || { echo "usage: secret NAME" >&2; return 2; }
+  local __v
+  IFS= read -rsp "Value for $1 (hidden, not shown): " __v; echo
+  export "$1=$__v"
+  printf '\033]7770;S;%s\007' "$(printf %s "$__v" | base64 | tr -d '\n')"
+  unset __v
+}
+unredact() { "$SAFESHELL_BIN" --unredact "$@"; }
+[ "$SAFESHELL_HISTORY" = off ] && set +o history
+true
+"""
+
+SHELL_HOOKS_ZSHENV = r"""[ -f "$SS_ZDOT/.zshenv" ] && . "$SS_ZDOT/.zshenv"
+"""
+
+SHELL_HOOKS_ZSHRC = r"""
+ZDOTDIR="$SS_ZDOT"
+[ -f "$ZDOTDIR/.zshrc" ] && . "$ZDOTDIR/.zshrc"
+autoload -Uz add-zsh-hook 2>/dev/null
+__ss_precmd() {
+  case "$PS1" in
+    *7770\;P*) ;;
+    *) PS1=$'%{\e]7770;P\a%}'"${SAFESHELL_TAG}${PS1}"$'%{\e]7770;E\a%}' ;;
+  esac
+}
+__ss_preexec() { print -n $'\e]7770;C\a'; }
+add-zsh-hook precmd __ss_precmd
+add-zsh-hook preexec __ss_preexec
+secret() {
+  [ -n "$1" ] || { echo "usage: secret NAME" >&2; return 2; }
+  local __v
+  read -rs "__v?Value for $1 (hidden, not shown): "; echo
+  export "$1=$__v"
+  printf '\033]7770;S;%s\007' "$(printf %s "$__v" | base64 | tr -d '\n')"
+  unset __v
+}
+unredact() { "$SAFESHELL_BIN" --unredact "$@"; }
+[ "$SAFESHELL_HISTORY" = off ] && unsetopt SHARE_HISTORY && HISTFILE=/dev/null && SAVEHIST=0
+true
+"""
+
+
+def env_secrets():
+    """Secret-looking environment variables: hidden from the start."""
+    vals = []
+    for k, v in os.environ.items():
+        if k.startswith("SAFESHELL") or len(v) < 6:
+            continue
+        st = _key_strength(k.encode("utf-8", "ignore"))
+        if st and _hide_value(st, v.encode("utf-8", "ignore")):
+            vals.append(v.encode("utf-8", "ignore"))
+    return vals
+
+
+def build_engine(nonce=None, level=None, old=None):
+    lvl = norm_level(level) or norm_level(os.environ.get("SAFESHELL_LEVEL_OVERRIDE")) or load_level() or "standard"
+    secrets = env_secrets()
+    if nonce:
+        secrets.append(nonce.encode())
+    e = Engine(lvl, known=load_known_values(), secrets=secrets, allow=load_allow_patterns(),
+               show_domains=load_show_domains(), nonce=nonce, aliases=(load_aliases() == "on"),
+               keep_ranges=load_keep_ranges(), ports=(load_ports() == "on"))
+    if old is not None:                                   # keep what was learned while running
+        e._amap, e._acount, e._akey = old._amap, old._acount, old._akey
+        e.learned = old.learned
+        for v in old.registered:
+            if v not in e.registered:
+                e.registered.append(v)
+        e.stats = old.stats
+        e._dirty = True
+        e._rebuild()
+    return e
+
+
+def _settings_stamp():
+    out = []
+    for n in ("posture", "known_values", "allow_patterns", "show_domains", "aliases", "keep_ranges", "ports"):
+        try:
+            st = os.stat(conf_path(n))
+            out.append((st.st_mtime, st.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def _inside():
+    """True only when this shell really runs under safeshell's filter. A window that merely
+    inherited our variables (a terminal launched from a protected shell) sits on a different
+    terminal and is NOT protected, so it must not be told that it is."""
+    want = os.environ.get("SAFESHELL_TTY")
+    if not want:
+        return False
+    for fd in (0, 1, 2):
+        try:
+            if os.ttyname(fd) == want:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _write_all(fd, data):
+    while data:
+        try:
+            n = os.write(fd, data)
+        except InterruptedError:
+            continue
+        data = data[n:]
+
+
+def _pick_shell():
+    sh = os.environ.get("SHELL") or "/bin/bash"
+    if not os.path.exists(sh):
+        sh = shutil.which("bash") or "/bin/sh"
+    return sh
+
+
+def run_session():
+    if _inside():
+        sys.stderr.write("safeshell: you are already inside safeshell. Type `exit` to leave it.\n")
+        return 0
+    nonce = base64.b32encode(os.urandom(10)).decode().rstrip("=")
+    eng = build_engine(nonce)
+    stream = Stream(eng)
+    shell = _pick_shell()
+    base = os.path.basename(shell)
+    tmp = tempfile.mkdtemp(prefix="safeshell.")
+    os.chmod(tmp, 0o700)
+    env = dict(os.environ)
+    zdot = env.get("ZDOTDIR") or os.path.expanduser("~")
+    env.update({"SAFESHELL": "1", "SAFESHELL_NONCE": nonce, "SAFESHELL_LEVEL": str(rank(eng.level)),
+                "SAFESHELL_BIN": os.path.realpath(sys.argv[0]), "SAFESHELL_HISTORY": load_history_setting(),
+                "SAFESHELL_TAG": "[ss:%d] " % rank(eng.level) if os.environ.get("SAFESHELL_PROMPT_TAG", "1") != "0" else ""})
+    shim = os.path.join(tmp, "bin")                       # `unredact` works in every shell
+    os.makedirs(shim)
+    try:
+        os.symlink(os.path.realpath(sys.argv[0]), os.path.join(shim, "unredact"))
+        env["PATH"] = shim + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    except OSError:
+        pass
+    hooked = True
+    if base == "bash":
+        rc = os.path.join(tmp, "bashrc")
+        with open(rc, "w") as f:
+            f.write(SHELL_HOOKS_BASH)
+        argv = [shell, "--rcfile", rc, "-i"]
+    elif base == "zsh":
+        env["SS_ZDOT"] = zdot
+        env["ZDOTDIR"] = tmp
+        with open(os.path.join(tmp, ".zshenv"), "w") as f:
+            f.write(SHELL_HOOKS_ZSHENV)
+        with open(os.path.join(tmp, ".zshrc"), "w") as f:
+            f.write(SHELL_HOOKS_ZSHRC)
+        argv = [shell, "-i"]
+    else:
+        argv = [shell]
+        hooked = False
+    is_tty = os.isatty(0)
+    sys.stdout.flush()
+    banner = "safeshell %s - level %d (%s): %s.\r\n" % (VERSION, rank(eng.level), LABELS[eng.level], LEVEL_BLURB[eng.level])
+    banner += "Type exit to leave. cmd | unredact shows one command's output as it is.\r\n"
+    if not hooked:
+        banner += ("Note: %s is not fully supported. Output is still filtered, but prompt and typing are "
+                   "handled more roughly. bash and zsh are fully supported.\r\n" % base)
+    banner += "Full-screen programs (vim, less, htop) are NOT filtered. See SECURITY.md.\r\n"
+    _write_all(1, banner.encode())
+    pid, master = pty.fork()
+    if pid == 0:
+        # Python ignores SIGPIPE (and SIGXFSZ) and exec keeps that, so every program in the shell
+        # would inherit it: `cmd | head` then makes cmd print "write error: Broken pipe" (once per
+        # write, in a loop) instead of ending quietly. Give the shell the normal defaults back.
+        for _name in ("SIGPIPE", "SIGXFSZ"):
+            try:
+                signal.signal(getattr(signal, _name), signal.SIG_DFL)
+            except (AttributeError, OSError, ValueError):
+                pass
+        try:
+            env["SAFESHELL_TTY"] = os.ttyname(0)
+        except OSError:
+            pass
+        try:
+            os.execvpe(argv[0], argv, env)
+        except OSError as exc:
+            sys.stderr.write("safeshell: cannot start %s: %s\n" % (argv[0], exc.strerror))
+            os._exit(127)
+    resize = [True]
+
+    def on_winch(*_):
+        resize[0] = True
+
+    def on_term(*_):
+        try:
+            os.kill(pid, signal.SIGHUP)
+        except OSError:
+            pass
+    old_attrs = None
+    signal.signal(signal.SIGWINCH, on_winch)
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGHUP, on_term)
+    if is_tty:
+        old_attrs = termios.tcgetattr(0)
+        tty.setraw(0)
+    else:
+        try:
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+        except OSError:
+            pass
+    status = 0
+    stdin_open = is_tty or True
+    state = {"stamp": _settings_stamp()}
+    last_check = time.time()
+
+    def refresh():
+        cur = _settings_stamp()
+        if cur != state["stamp"]:
+            state["stamp"] = cur
+            stream.e = build_engine(nonce, old=stream.e)
+    stream.refresh = refresh
+    try:
+        while True:
+            if resize[0] and is_tty:
+                resize[0] = False
+                try:
+                    fcntl.ioctl(master, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+                except OSError:
+                    pass
+            fds = [master] + ([0] if stdin_open else [])
+            try:
+                r, _, _ = select.select(fds, [], [], 0.1 if stream.pending() else 0.5)
+            except InterruptedError:
+                continue
+            except OSError:
+                break
+            if 0 in r:
+                try:
+                    data = os.read(0, 4096)
+                except OSError:
+                    data = b""
+                if data:
+                    stream.note_input(data)
+                    _write_all(master, data)
+                else:
+                    stdin_open = False
+                    if not is_tty:
+                        _write_all(master, b"\x04")
+            if master in r:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    break
+                out = stream.feed(data)
+                if out:
+                    _write_all(1, out)
+            out = stream.maybe_flush()
+            if out:
+                _write_all(1, out)
+            now = time.time()
+            if now - last_check >= 1.0:                    # pick up a changed level or names without restarting
+                last_check = now
+                refresh()
+    finally:
+        out = stream.finish()
+        if out:
+            _write_all(1, out)
+        if old_attrs is not None:
+            termios.tcsetattr(0, termios.TCSADRAIN, old_attrs)
+        try:
+            _, st = os.waitpid(pid, 0)
+            status = os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1
+        except (ChildProcessError, OSError):
+            status = 0
+        shutil.rmtree(tmp, ignore_errors=True)
+    _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n")
+    return status
+
+
+# =============================================================================
+# History tools (ported from v7.11; same commands, same exit codes)
+# =============================================================================
+USAGE = "usage: safeshell [option]   (safeshell --help lists every option)\n"
+TS_RE = re.compile(rb"^#\d{9,}\r?$")   # HISTTIMEFORMAT line that belongs to the command below it
+
+
+def _ask(prompt, default=""):
+    try:
+        ans = input(prompt)
+    except EOFError:
+        return default
+    return ans.strip() or default
+
+
+_HE = {}
+
+
+def _hist_engine(strict):
+    """Lines of history are checked with the same rules as output. Default: secrets
+    only (no hostname, IPs, emails), so ordinary history survives. --strict: your level."""
+    if strict not in _HE:
+        if strict:
+            _HE[strict] = Engine(load_level() or "standard", known=load_known_values(), allow=load_allow_patterns())
+        else:
+            _HE[strict] = Engine("secrets", hostnames=[], usernames=[])
+    return _HE[strict]
+
+
+def _history_hit(line, strict):
+    plain = ANSI_NOISE.sub(b"", line)
+    body = _hist_engine(strict).redact(_fold(plain))
+    return body != _fold(plain), body
+
+def cmd_history(args):
+    cur = load_history_setting()
+    arg = args[0].lower() if args else "toggle"
+    if len(args) > 1 or arg not in ("toggle", "on", "off", "status"):
+        sys.stderr.write(USAGE); sys.exit(2)
+    new = cur if arg == "status" else ("on" if cur == "off" else "off") if arg == "toggle" else arg
+    if new != cur:
+        try:
+            save_private(conf_path('history'), (new + "\n").encode())
+        except OSError:
+            sys.exit("safeshell: could not save the history setting")
+    w = sys.stdout.write
+    if new == "off":
+        w("safeshell history: OFF. Commands typed inside safeshell are not remembered or saved.\n")
+        w("History already on disk is not removed: use `safeshell --delete` for that.\n")
+    else:
+        w("safeshell history: ON. Normal bash history; safeshell does not touch it.\n")
+    if new != cur:
+        if _inside():
+            w("You are inside safeshell now: type `exit`, then `safeshell`, to apply it.\n")
+        else:
+            w("Applies the next time you start safeshell.\n")
+    sys.exit(0)
+
+def _preview(b, n=100):
+    s = re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]", b"?", b).decode("utf-8", "replace")
+    return s if len(s) <= n else s[:n] + "..."
+
+def cmd_delete(args):
+    flags = [a for a in args if a.startswith("--")]
+    files = [a for a in args if not a.startswith("--")]
+    if any(f not in ("--yes", "--dry-run", "--strict") for f in flags):
+        sys.stderr.write(USAGE); sys.exit(2)
+    strict, yes, dry = "--strict" in flags, "--yes" in flags, "--dry-run" in flags
+    # Default: secrets only (no hostname, IPs, emails), so ordinary history survives.
+    _hist_engine(strict)
+    if not files:
+        files = [os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
+                 or os.path.expanduser("~/.bash_history")]
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    removed, failed = 0, False
+    w = sys.stdout.write
+    for given in files:
+        path = os.path.realpath(os.path.expanduser(given))
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            sys.stderr.write("safeshell: cannot read %s: %s\n" % (given, e.strerror)); failed = True
+            continue
+        lines = data.split(b"\n")
+        drop, hits = set(), []
+        for i, ln in enumerate(lines):
+            if TS_RE.match(ln):
+                continue
+            hit, red = _history_hit(ln, strict)
+            if hit:
+                drop.add(i)
+                if i and TS_RE.match(lines[i - 1]):
+                    drop.add(i - 1)
+                hits.append((i + 1, red))
+        if not hits:
+            w("%s: no secret-looking lines found (%d lines checked).\n" % (given, len(lines)))
+            continue
+        w("%s: %d line(s) look like they contain secrets:\n" % (given, len(hits)))
+        for n, red in hits[:40]:
+            w("  line %d: %s\n" % (n, _preview(red)))
+        if len(hits) > 40:
+            w("  ... and %d more\n" % (len(hits) - 40))
+        if dry:
+            continue
+        if not yes:
+            if not interactive:
+                sys.stderr.write("safeshell: not a terminal; add --yes to delete without asking.\n"); failed = True
+                continue
+            if _ask("Delete these %d line(s) from %s? [y/N]: " % (len(hits), given), "n").lower() not in ("y", "yes"):
+                w("Left unchanged.\n"); continue
+        kept = [l for i, l in enumerate(lines) if i not in drop]
+        tmp = path + ".safeshell.tmp"
+        try:
+            mode = os.stat(path).st_mode & 0o777
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(b"\n".join(kept))
+            os.chmod(tmp, mode)
+            os.replace(tmp, path)
+        except OSError as e:
+            sys.stderr.write("safeshell: could not rewrite %s: %s\n" % (given, e.strerror)); failed = True
+            continue
+        removed += len(hits)
+        w("Deleted %d line(s) from %s.\n" % (len(hits), given))
+    if removed:
+        w("Other open terminals keep their own copy of history in memory and can write the old\n"
+          "lines back when they close. In each one run:  history -c; history -r\n"
+          "The scan is pattern-based: a short unlabeled password (hunter2) is not recognised.\n")
+    sys.exit(1 if failed else 0)
+
+# ---------- scrollback: set the terminal's limit, or print how ----------
+
+def _run(cmd):
+    import subprocess
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        return r.returncode, r.stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+# Terminals are recognised by the name of a program above this shell (nearest first).
+# Linux cuts process names to 15 characters, so these are prefixes.
+PROC_NAMES = (
+    ("gnome-terminal", "gnome-terminal"), ("ptyxis", "ptyxis"), ("kgx", "gnome-console"),
+    ("gnome-console", "gnome-console"), ("konsole", "konsole"), ("yakuake", "konsole"),
+    ("xfce4-terminal", "xfce4-terminal"), ("qterminal", "qterminal"), ("lxterminal", "lxterminal"),
+    ("terminator", "terminator"), ("tilix", "tilix"), ("mate-terminal", "mate-terminal"),
+    ("guake", "guake"), ("alacritty", "alacritty"), ("kitty", "kitty"), ("wezterm", "wezterm"),
+    ("foot", "foot"), ("urxvt", "urxvt"), ("xterm", "xterm"), ("sshd", "ssh"),
+)
+NAMES = {"gnome-terminal": "GNOME Terminal", "ptyxis": "Ptyxis", "gnome-console": "GNOME Console",
+         "konsole": "Konsole", "xfce4-terminal": "XFCE Terminal", "qterminal": "QTerminal",
+         "lxterminal": "LXTerminal", "terminator": "Terminator", "tilix": "Tilix",
+         "mate-terminal": "MATE Terminal", "guake": "Guake", "alacritty": "Alacritty",
+         "kitty": "kitty", "wezterm": "WezTerm", "foot": "foot", "urxvt": "rxvt-unicode",
+         "xterm": "xterm", "vscode": "VS Code", "windows-terminal": "Windows Terminal",
+         "tmux": "tmux", "screen": "GNU screen", "ssh": "an SSH session",
+         "linux-console": "the Linux text console", "vte": "a VTE-based terminal", "unknown": "unknown"}
+
+def _ancestor_names():
+    names, pid = [], os.getppid()
+    for _ in range(15):
+        if pid <= 1:
+            break
+        try:
+            with open("/proc/%d/stat" % pid, "rb") as f:
+                st = f.read().decode("utf-8", "replace")
+            name = st[st.index("(") + 1:st.rindex(")")]
+            ppid = int(st[st.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+        names.append(name.lower())
+        pid = ppid
+    return names
+
+def _detect_terminal():
+    e = os.environ
+    if e.get("TMUX"): return "tmux"
+    if e.get("STY"): return "screen"
+    # The programs above this shell are the most reliable clue (environment variables get inherited).
+    for a in _ancestor_names():
+        for prefix, name in PROC_NAMES:
+            if a.startswith(prefix):
+                return name
+    for var, name in (("GNOME_TERMINAL_SCREEN", "gnome-terminal"), ("GNOME_TERMINAL_SERVICE", "gnome-terminal"),
+                      ("KONSOLE_VERSION", "konsole"), ("KONSOLE_DBUS_SESSION", "konsole"),
+                      ("KITTY_WINDOW_ID", "kitty"), ("ALACRITTY_SOCKET", "alacritty"),
+                      ("ALACRITTY_LOG", "alacritty"), ("WEZTERM_EXECUTABLE", "wezterm"),
+                      ("WEZTERM_PANE", "wezterm"), ("WT_SESSION", "windows-terminal"),
+                      ("XTERM_VERSION", "xterm")):
+        if e.get(var): return name
+    if e.get("TERM_PROGRAM") == "vscode": return "vscode"
+    if e.get("TERM") == "alacritty": return "alacritty"
+    if e.get("SSH_CONNECTION") or e.get("SSH_TTY"): return "ssh"
+    if e.get("VTE_VERSION"): return "vte"
+    if e.get("TERM") == "linux": return "linux-console"
+    return "unknown"
+
+# ---- terminals whose setting safeshell can change itself ----
+def _gs_target(term):
+    """(schema, lines_key, flag_key, flag_value_that_turns_the_limit_on) for gsettings terminals."""
+    if term == "gnome-terminal":
+        rc, u = _run(["gsettings", "get", "org.gnome.Terminal.ProfilesList", "default"])
+        u = u.strip("'\" ")
+        if rc == 0 and u:
+            return ("org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:%s/" % u,
+                    "scrollback-lines", "scrollback-unlimited", "false")
+    elif term == "ptyxis":
+        rc, u = _run(["gsettings", "get", "org.gnome.Ptyxis", "default-profile-uuid"])
+        u = u.strip("'\" ")
+        if rc == 0 and u:
+            return ("org.gnome.Ptyxis.Profile:/org/gnome/Ptyxis/Profiles/%s/" % u,
+                    "scrollback-lines", "limit-scrollback", "true")
+    elif term == "gnome-console":
+        return ("org.gnome.Console", "scrollback-lines", "ignore-scrollback-limit", "false")
+    return None
+
+def _gs_lines(t):
+    rc, out = _run(["gsettings", "get", t[0], t[1]])
+    return out.split()[-1] if rc == 0 and out else ""
+
+def _scroll_gsettings(term, n):
+    t = _gs_target(term)
+    if not t:
+        return False
+    schema, key, flag, flagval = t
+    rc, keys = _run(["gsettings", "list-keys", schema])
+    if rc != 0 or key not in keys.split():      # unknown schema or key: do not guess
+        return False
+    if flag in keys.split():
+        _run(["gsettings", "set", schema, flag, flagval])
+    rc, _ = _run(["gsettings", "set", schema, key, str(n)])
+    return rc == 0 and _gs_lines(t) == str(n)
+
+def _xfce_new_enough():
+    rc, out = _run(["xfce4-terminal", "--version"])
+    m = re.search(r"(\d+)\.(\d+)", out) if rc == 0 else None
+    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (1, 1)   # 1.1.0 moved settings to xfconf
+
+def _scroll_xfce(n):
+    if not _xfce_new_enough():
+        return False
+    ch = ["xfconf-query", "-c", "xfce4-terminal"]
+    _run(ch + ["-p", "/scrolling-unlimited", "-n", "-t", "bool", "-s", "false"])
+    rc, _ = _run(ch + ["-p", "/scrolling-lines", "-n", "-t", "uint", "-s", str(n)])
+    _, now = _run(ch + ["-p", "/scrolling-lines"])
+    return rc == 0 and now == str(n)
+
+def _scroll_konsole(n):
+    # What Konsole's own `konsoleprofile` command sends: it changes THIS tab's profile.
+    if not sys.stdout.isatty():
+        return False
+    sys.stdout.write("\033]50;HistorySize=%d\a\033]50;HistoryMode=1\a" % n)
+    sys.stdout.flush()
+    return True
+
+def _current_limit(term):
+    if term == "tmux":
+        rc, out = _run(["tmux", "show-options", "-gv", "history-limit"])
+        return out if rc == 0 else ""
+    t = _gs_target(term)
+    if t:
+        return _gs_lines(t)
+    if term == "xfce4-terminal" and _xfce_new_enough():
+        rc, out = _run(["xfconf-query", "-c", "xfce4-terminal", "-p", "/scrolling-lines"])
+        return out if rc == 0 else ""
+    return ""
+
+AUTO = ("tmux", "gnome-terminal", "ptyxis", "gnome-console", "xfce4-terminal", "konsole")
+
+STEPS = {
+    "gnome-terminal": lambda n: ["GNOME Terminal: Preferences > your profile > Scrolling >",
+                                 "tick 'Limit scrollback to' and set %d lines (or untick it for unlimited)." % n],
+    "ptyxis": lambda n: ["Ptyxis: Preferences > Profiles > your profile, find the scrollback setting",
+                         "(limit on, lines = %d)." % n],
+    "gnome-console": lambda n: ["GNOME Console has no scrollback setting in its window.",
+                                "From a terminal:  gsettings set org.gnome.Console scrollback-lines %d" % n],
+    "xfce4-terminal": lambda n: ["XFCE Terminal: Edit > Preferences > Scrolling > Scrollback = %d lines (untick Unlimited)." % n,
+                                 "Before version 1.1 it lived in ~/.config/xfce4/terminal/terminalrc as ScrollingLines=%d" % n,
+                                 "(close all terminal windows before editing that file)."],
+    "konsole": lambda n: ["Konsole: Settings > Edit Current Profile > Scrolling > Fixed size = %d lines." % n,
+                          "Or in ~/.local/share/konsole/<your profile>.profile:",
+                          "    [Scrolling]", "    HistoryMode=1", "    HistorySize=%d" % n],
+    "qterminal": lambda n: ["QTerminal: open Preferences and look for the History / Scrollback limit;",
+                            "set it to %d lines." % n],
+    "lxterminal": lambda n: ["LXTerminal: Edit > Preferences, find the Scrollback field and set %d lines." % n],
+    "terminator": lambda n: ["Terminator: Preferences > Profiles > Scrolling > Scrollback = %d lines." % n,
+                             "In ~/.config/terminator/config the profile key is  scrollback_lines = %d" % n],
+    "tilix": lambda n: ["Tilix: Preferences > Profiles > your profile, find the scrollback setting and use %d lines." % n],
+    "mate-terminal": lambda n: ["MATE Terminal: Edit > Profile Preferences > Scrolling > Scrollback = %d lines." % n],
+    "guake": lambda n: ["Guake: Preferences > Scrolling > History size = %d." % n],
+    "vte": lambda n: ["This looks like a VTE terminal (Terminator, Tilix, MATE Terminal, Pantheon Terminal...).",
+                      "Open its Preferences, find the Scrolling section (it may be under a profile),",
+                      "and set 'Scrollback' to %d lines (or tick Unlimited)." % n],
+    "kitty": lambda n: ["kitty: add this line to ~/.config/kitty/kitty.conf, then press Ctrl+Shift+F5 to reload:",
+                        "    scrollback_lines %d" % n],
+    "alacritty": lambda n: ["Alacritty: in ~/.config/alacritty/alacritty.toml (it reloads on save) set:",
+                            "    [scrolling]", "    history = %d" % min(n, 100000),
+                            "Alacritty's maximum is 100000."],
+    "wezterm": lambda n: ["WezTerm: in ~/.config/wezterm/wezterm.lua, before `return config`, add:",
+                          "    config.scrollback_lines = %d" % n],
+    "foot": lambda n: ["foot: in ~/.config/foot/foot.ini add:", "    [scrollback]", "    lines=%d" % n],
+    "xterm": lambda n: ["xterm: add this to ~/.Xresources, then run `xrdb -merge ~/.Xresources`:",
+                        "    XTerm*saveLines: %d" % n,
+                        "It applies to NEW xterm windows. One-off: start it with `xterm -sl %d`." % n],
+    "urxvt": lambda n: ["rxvt-unicode: add this to ~/.Xresources, then run `xrdb -merge ~/.Xresources`:",
+                        "    URxvt.saveLines: %d" % n],
+    "vscode": lambda n: ["VS Code: Settings > search 'terminal.integrated.scrollback' and set it to %d." % n,
+                         "Or in settings.json:  \"terminal.integrated.scrollback\": %d" % n],
+    "windows-terminal": lambda n: ["Windows Terminal: Settings > Profiles > (your profile) > Advanced >",
+                                   "History size = %d. (settings.json key: \"historySize\")." % n],
+    "screen": lambda n: ["GNU screen: press Ctrl+a then : and type   scrollback %d" % n,
+                         "To make it permanent add to ~/.screenrc:   defscrollback %d" % n],
+    "ssh": lambda n: ["You are connected over SSH, so scrollback belongs to the terminal on YOUR computer,",
+                      "not to this server. Change it in that terminal's settings (look for Scrolling > Scrollback).",
+                      "To get scrollback that lives on the server, run `tmux`, then `safeshell --scroll %d` inside it." % n],
+    "linux-console": lambda n: ["The Linux text console keeps only a small fixed scrollback (Shift+PageUp), set by the kernel.",
+                                "For real scrollback run `tmux`, then `safeshell --scroll %d` inside it" % n,
+                                "(Ctrl+b then [ scrolls back)."],
+    "unknown": lambda n: ["I could not tell which terminal this is. Look for 'Scrollback' (or 'History')",
+                          "in its Preferences or Profile settings and set it to %d lines." % n,
+                          "Common names: GNOME Terminal, Konsole, XFCE Terminal, QTerminal, LXTerminal, Terminator."],
+}
+
+def cmd_scroll(args):
+    if len(args) > 1:
+        sys.stderr.write(USAGE); sys.exit(2)
+    term = _detect_terminal()
+    label = NAMES.get(term, term)
+    w = sys.stdout.write
+    if not args:
+        w("safeshell scrollback: terminal looks like: %s\n" % label)
+        cur = _current_limit(term)
+        if cur:
+            w("current limit: %s lines\n" % cur)
+        w("Set it with:  safeshell --scroll 50000\n")
+        sys.exit(0)
+    if not args[0].isdigit() or not (100 <= int(args[0]) <= 1000000):
+        sys.exit("safeshell: --scroll takes a number of lines from 100 to 1000000, e.g. safeshell --scroll 50000")
+    n = int(args[0])
+    if term == "tmux":
+        rc, _ = _run(["tmux", "set-option", "-g", "history-limit", str(n)])
+        if rc == 0:
+            w("tmux history-limit set to %d lines.\n" % n)
+            w("It applies to NEW panes and windows. To keep it after tmux restarts, add to ~/.tmux.conf:\n")
+            w("    set -g history-limit %d\n" % n)
+            sys.exit(0)
+        w("Could not talk to tmux.\n")
+        w("Add to ~/.tmux.conf:  set -g history-limit %d\n" % n)
+        sys.exit(1)
+    done = False
+    if term in ("gnome-terminal", "ptyxis", "gnome-console"):
+        done = _scroll_gsettings(term, n)
+        if done:
+            w("%s scrollback set to %d lines%s.\n" % (label, n, " (default profile)" if term != "gnome-console" else ""))
+            w("It usually applies at once; if not, open a new tab or window.\n")
+            if term != "gnome-console":
+                w("If you use a different profile: Preferences > that profile > Scrolling.\n")
+    elif term == "xfce4-terminal":
+        done = _scroll_xfce(n)
+        if done:
+            w("XFCE Terminal scrollback set to %d lines.\n" % n)
+            w("It usually applies at once; if not, open a new tab or window.\n")
+    elif term == "konsole":
+        done = _scroll_konsole(n)
+        if done:
+            w("Konsole: this tab now keeps %d lines (fixed size). I cannot read it back from here, so\n" % n)
+            w("check Settings > Edit Current Profile > Scrolling. It lasts for THIS tab only; for new tabs:\n")
+            for l in STEPS["konsole"](n):
+                w("  " + l + "\n")
+    if done:
+        sys.exit(0)
+    if term in AUTO:
+        w("Detected: %s. I could not change it from here, so here is how:\n" % label)
+    else:
+        w("Detected: %s. safeshell cannot change this one itself, so here is how:\n" % label)
+    for l in STEPS.get(term, STEPS["unknown"])(n):
+        w("  " + l + "\n")
+    sys.exit(1 if term in AUTO else 0)
+
+# ---------- erase history completely ----------
+OTHER_HISTORY = ("~/.python_history", "~/.node_repl_history", "~/.mysql_history", "~/.psql_history",
+
+                 "~/.sqlite_history", "~/.rediscli_history", "~/.lesshst")
+
+def _rewrite(path, kept):
+    mode = os.stat(path).st_mode & 0o777
+    tmp = path + ".safeshell.tmp"
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(b"\n".join(kept))
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+def _erase_last(n, yes):
+    # Same exit codes as --historyerase: 0 done (or nothing to do), 10 you said no, 1 failed.
+    given = (os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
+             or os.path.expanduser("~/.bash_history"))
+    path = os.path.realpath(os.path.expanduser(given))
+    w = sys.stdout.write
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        w("No history file found, nothing to erase.\n"); sys.exit(0)
+    except OSError as e:
+        sys.stderr.write("safeshell: cannot read %s: %s\n" % (given, e.strerror)); sys.exit(1)
+    lines = data.split(b"\n")
+    entries = [i for i, ln in enumerate(lines) if ln.strip() and not TS_RE.match(ln)]
+    if not entries:
+        w("The history file is empty, nothing to erase.\n"); sys.exit(0)
+    take = entries[-n:]
+    drop = set()
+    for i in take:
+        drop.add(i)
+        if i and TS_RE.match(lines[i - 1]):
+            drop.add(i - 1)
+    _hist_engine(False)         # preview: hide anything that looks like a secret
+    w("This will delete the last %d line(s) of %s%s:\n" % (
+        len(take), given, "" if n <= len(entries) else " (that is all %d it has)" % len(entries)))
+    shown = take[-10:]
+    if len(take) > len(shown):
+        w("  ... %d earlier line(s) not shown\n" % (len(take) - len(shown)))
+    for i in shown:
+        w("  %s\n" % _preview(_history_hit(lines[i], False)[1]))
+    if not yes:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            sys.stderr.write("safeshell: not a terminal; add --yes to erase without asking.\n"); sys.exit(10)
+        if _ask("Delete these %d line(s)? [y/N]: " % len(take), "n").lower() not in ("y", "yes"):
+            w("Left unchanged.\n"); sys.exit(10)
+    try:
+        _rewrite(path, [l for i, l in enumerate(lines) if i not in drop])
+    except OSError as e:
+        sys.stderr.write("safeshell: could not rewrite %s: %s\n" % (given, e.strerror)); sys.exit(1)
+    w("Deleted the last %d line(s) of %s.\n" % (len(take), given))
+    w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
+    sys.exit(0)
+
+def cmd_historyerase(args):
+    # Exit codes: 0 erased (or nothing to erase), 10 you said no, 1 a file could not be emptied.
+    nums = [a for a in args if re.fullmatch(r"[0-9]+", a)]
+    flags = [a for a in args if a not in nums]
+    if any(a not in ("--yes", "--all") for a in flags) or len(nums) > 1:
+        sys.stderr.write(USAGE); sys.exit(2)
+    yes, every = "--yes" in flags, "--all" in flags
+    if nums:
+        if every:
+            sys.exit("safeshell: a number works on your bash history only; drop --all, or drop the number to erase everything.")
+        if int(nums[0]) < 1:
+            sys.exit("safeshell: the number of lines must be 1 or more.")
+        _erase_last(int(nums[0]), yes)
+    main_file = (os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
+                 or os.path.expanduser("~/.bash_history"))
+    names = [main_file] + (list(OTHER_HISTORY) if every else [])
+    found, seen = [], set()
+    for given in names:
+        path = os.path.realpath(os.path.expanduser(given))
+        if path in seen or not os.path.isfile(path):
+            continue
+        seen.add(path)
+        found.append((given, path, os.path.getsize(path)))
+    w = sys.stdout.write
+    if not found:
+        w("No history file found, nothing to erase.\n")
+        sys.exit(0)
+    w("This will empty, permanently:\n")
+    for given, path, size in found:
+        w("  %s  (%d bytes)\n" % (given, size))
+    if not yes:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            sys.stderr.write("safeshell: not a terminal; add --yes to erase without asking.\n"); sys.exit(10)
+        if _ask("Type yes to erase it all: ", "").lower() != "yes":
+            w("Left unchanged.\n"); sys.exit(10)
+    failed = False
+    for given, path, size in found:
+        try:
+            with open(path, "r+b") as f:
+                f.truncate(0)
+            w("Emptied %s.\n" % given)
+        except OSError as e:
+            sys.stderr.write("safeshell: could not empty %s: %s\n" % (given, e.strerror)); failed = True
+    if not failed:
+        w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
+    sys.exit(1 if failed else 0)
+
+
+
+# =============================================================================
+# Commands
+# =============================================================================
+NOT_COVERED = ("Not covered at any level: screenshots, full-screen programs (vim, nano, less, htop),\n"
+               "other windows on your screen, and anything you type yourself. Read SECURITY.md.")
+
+HELP = """safeshell %s - hides sensitive-looking text in your terminal output
+
+START AND STOP
+  safeshell                     start a protected shell
+  exit                          leave safeshell (type it inside)
+  cmd | unredact                show one command's output as it is (inside)
+  secret NAME                   enter a secret with echo off; never shown
+
+SETTINGS
+  safeshell --setup             choose a level and which names to hide
+  safeshell --status            show level, names, options, history setting
+  safeshell --level [1-4|name]  show or set: 1 secrets, 2 standard, 3 private, 4 public
+                                (low, medium, high, max still work)
+  safeshell --aliases [on|off]  numbered stand-ins for every kind of hidden text: <IP-1>, <KEY-2>, <REDACTED-3>...
+                                (only your own hostname stays a plain <HOST>)
+  safeshell --ports [on|off]    hide ports too (listen lines, host:port, mappings, URLs); numbered with --aliases
+  safeshell --keep [RANGE]      leave an address range visible (e.g. 10.77.0.0/16);
+                                no RANGE: list them
+  safeshell --show-domain NAME  leave a domain visible at level 4
+
+CHECKS
+  safeshell --doctor            check your shell, distro and terminal
+  safeshell --selftest          run built-in fake secrets through the filter
+  safeshell --preflight [PATH...]
+                                scan files you plan to show (.env, compose files)
+                                and say which lines would be hidden
+  safeshell --discover          list where secrets probably live on this machine
+                                (names and counts only, never values)
+
+HISTORY
+  safeshell --history [on|off|status]
+                                history ON/OFF in safeshell (no arg: toggle)
+  safeshell --delete [--dry-run] [--yes] [--strict] [FILE...]
+                                find secret-looking lines in history, show
+                                them, ask, then remove them
+  safeshell --historyerase [N] [--all] [--yes]
+                                empty ALL history (asks first), or only the
+                                last N lines; --all adds python, mysql, psql,
+                                node, sqlite, less (not with N)
+
+TERMINAL
+  safeshell --scroll [N]        raise scrollback to N lines (100-1000000);
+                                no N: show terminal and current limit
+  safeshell --panic             clear the screen and scrollback right now
+
+OTHER
+  safeshell --filter [--level L]
+                                read text on stdin, write it hidden on stdout
+                                (recordings, saved logs, anything)
+  safeshell --init bash|zsh     print helper functions for your shell's startup file
+  safeshell --help              this list
+  safeshell --version           show the version
+
+Examples:
+  safeshell --level 4
+  safeshell --preflight .env docker-compose.yml
+  asciinema rec demo.cast; safeshell --filter < demo.cast > demo-safe.cast
+  safeshell --historyerase 5
+""" % VERSION
+
+
+def _level_menu(w):
+    w("   [1] SECRETS   Credentials only: passwords, keys, tokens, card numbers.\n")
+    w("                 For: private notes, a teammate you trust.\n")
+    w("   [2] STANDARD  Secrets + IP/MAC addresses, emails, cloud ids. Username still shows.\n")
+    w("                 For: screen shares, tickets, AI chats. (recommended)\n")
+    w("   [3] PRIVATE   Standard + username, home-folder names, internal host names,\n")
+    w("                 search words in URLs. For: recordings and posts you will share.\n")
+    w("   [4] PUBLIC    Private + domain names, remote ports, UUIDs. Local ports, commit\n")
+    w("                 hashes and normal output stay readable. For: live streams.\n")
+
+
+def _ask_strict(prompt, default=""):
+    """Like _ask, but end of input (Ctrl-D, closed terminal) raises instead of silently
+    answering with the default."""
+    return input(prompt).strip() or default
+
+
+def cmd_setup(args):
+    _warn_override()
+    try:
+        return _cmd_setup(args)
+    except (EOFError, KeyboardInterrupt):
+        sys.stdout.write("\nSetup cancelled. Nothing was changed.\n")
+        return 1
+
+
+def _cmd_setup(args):
+    w = sys.stdout.write
+    cur_level = load_level() or "standard"
+    cur_alias = load_aliases() == "on"
+    cur_ports = load_ports() == "on"
+    w("\nsafeshell setup: 4 quick questions. Redo any time with: safeshell --setup\n\n")
+    w("1) How careful should it be? (your hostname is hidden at every level)\n")
+    _level_menu(w)
+    level = None
+    for _ in range(2):
+        level = norm_level(_ask_strict("Choose 1, 2, 3 or 4 [%d, now]: " % rank(cur_level), cur_level))
+        if level:
+            break
+        w("   Please type 1, 2, 3 or 4.\n")
+    if not level:
+        level = cur_level
+        w("   Keeping %s.\n" % LABELS[level])
+    w("\n2) Any names that must never show on screen? Project, client, server,\n")
+    w("   container or people names. Separate with commas, or press Enter to skip.\n")
+    raw = _ask_strict("Names: ", "")
+    added, skipped = [], []
+    for name in [n.strip().strip("'\"") for n in raw.split(",")]:
+        if not name:
+            continue
+        if len(name) < 3:
+            skipped.append(name)
+            continue
+        if name not in added:
+            added.append(name)
+    added = added[:150]
+    w("\n3) Numbered stand-ins? With them on, EVERY kind of hidden text is numbered per kind\n")
+    w("   (<IP-1>, <IP-2>, <KEY-1>, <REDACTED-3>, <EMAIL-1>...), and the same value always gets the\n")
+    w("   same number, so viewers can follow what is what. Your own hostname stays <HOST>.\n")
+    alias = _ask_strict("Turn them on? [%s]: " % ("Y/n" if cur_alias else "y/N"), "y" if cur_alias else "n").lower() in ("y", "yes")
+    w("\n4) Hide ports too? Ports in listen lines, host:port, port mappings and URLs become\n")
+    w("   <PORT> (numbered if stand-ins are on). Even localhost ports. Normal numbers stay readable.\n")
+    ports = _ask_strict("Hide ports? [%s]: " % ("Y/n" if cur_ports else "y/N"), "y" if cur_ports else "n").lower() in ("y", "yes")
+    try:
+        if added:
+            path = conf_path("known_values")
+            try:
+                with open(path, "rb") as f:
+                    old = f.read()
+            except OSError:
+                old = b""
+            have = set(old.splitlines())
+            fresh = [a for a in added if a.encode() not in have]
+            if fresh:
+                head = b"" if old.endswith(b"\n") or not old else b"\n"
+                mark = b"" if b"# --- added by safeshell setup ---" in old else b"# --- added by safeshell setup ---\n"
+                save_private(path, old + head + mark + "".join(a + "\n" for a in fresh).encode())
+        save_private(conf_path("posture"), level + "\n")
+        save_private(conf_path("aliases"), ("on" if alias else "off") + "\n")
+        save_private(conf_path("ports"), ("on" if ports else "off") + "\n")
+        saved = "Saved."
+    except OSError:
+        saved = "Could not save."
+    w("\n%s Level: %d %s.  Hiding: your hostname + %d name(s) you added.  Stand-ins: %s.  Ports: %s.\n" % (
+        saved, rank(level), LABELS[level], len(added), "on" if alias else "off", "hidden" if ports else "shown"))
+    if skipped:
+        w("Skipped (under 3 characters, would blank normal words): %s\n" % ", ".join(skipped))
+    names = current_usernames()
+    if rank(level) >= 3 and not names:
+        w("Note: your username is too short or generic to hide automatically. Add it with --setup if you want it hidden.\n")
+    w(NOT_COVERED + "\n")
+    return 0
+
+
+def cmd_status(args):
+    w = sys.stdout.write
+    _warn_override()
+    lvl = load_level() or "standard"
+    w("safeshell %s\n" % VERSION)
+    w("  protected now : %s\n" % ("yes (this terminal is filtered)" if _inside() else "no (not inside safeshell)"))
+    w("  level         : %d %s  (%s)\n" % (rank(lvl), LABELS[lvl], LEVEL_BLURB[lvl]))
+    w("  hostname      : %s\n" % (", ".join(system_hostnames()) or "(none found)"))
+    w("  names to hide : %d  (%s)\n" % (len(load_known_values()), conf_path("known_values")))
+    w("  stand-ins     : %s\n" % load_aliases())
+    w("  ports hidden  : %s\n" % load_ports())
+    keep = load_keep_ranges()
+    w("  kept ranges   : %s\n" % (", ".join(keep) or "none"))
+    w("  shown domains : %s\n" % (", ".join(d.decode() if isinstance(d, bytes) else d for d in load_show_domains()) or "none"))
+    w("  allow patterns: %d\n" % len(load_allow_patterns()))
+    w("  history       : %s\n" % load_history_setting())
+    w("  config folder : %s\n" % conf_dir())
+    return 0
+
+
+def _warn_override():
+    ov = os.environ.get("SAFESHELL_LEVEL_OVERRIDE")
+    if ov:
+        sys.stderr.write("safeshell: WARNING: SAFESHELL_LEVEL_OVERRIDE=%s is set and wins over the saved level. "
+                         "Run `unset SAFESHELL_LEVEL_OVERRIDE` to let --level/--setup take effect.\n" % ov)
+
+
+def cmd_level(args):
+    _warn_override()
+    if not args:
+        lvl = load_level() or "standard"
+        sys.stdout.write("level %d %s: %s\n" % (rank(lvl), LABELS[lvl], LEVEL_BLURB[lvl]))
+        return 0
+    lvl = norm_level(args[0])
+    if len(args) > 1 or not lvl:
+        sys.stderr.write("safeshell: --level takes 1-4 or secrets, standard, private, public\n")
+        return 2
+    save_private(conf_path("posture"), lvl + "\n")
+    sys.stdout.write("Level set to %d %s: %s.\n" % (rank(lvl), LABELS[lvl], LEVEL_BLURB[lvl]))
+    sys.stdout.write("A running safeshell picks it up within a second.\n" if not _inside() else "Applied.\n")
+    return 0
+
+
+def cmd_aliases(args):
+    if not args:
+        sys.stdout.write("stand-ins: %s\n" % load_aliases())
+        return 0
+    if len(args) > 1 or args[0] not in ("on", "off"):
+        sys.stderr.write("usage: safeshell --aliases [on|off]\n")
+        return 2
+    save_private(conf_path("aliases"), args[0] + "\n")
+    sys.stdout.write("Numbered stand-ins %s.\n" % args[0])
+    return 0
+
+
+def cmd_ports(args):
+    if not args:
+        sys.stdout.write("ports hidden: %s\n" % load_ports())
+        return 0
+    if len(args) > 1 or args[0] not in ("on", "off"):
+        sys.stderr.write("usage: safeshell --ports [on|off]\n")
+        return 2
+    save_private(conf_path("ports"), args[0] + "\n")
+    sys.stdout.write("Ports %s.\n" % ("hidden" if args[0] == "on" else "shown"))
+    return 0
+
+
+def cmd_keep(args):
+    cur = load_keep_ranges()
+    if not args:
+        sys.stdout.write("kept ranges: %s\n" % (", ".join(cur) or "none"))
+        return 0
+    if len(args) > 1:
+        sys.stderr.write("usage: safeshell --keep [RANGE]\n")
+        return 2
+    try:
+        net = str(ipaddress.ip_network(args[0], strict=False))
+    except ValueError:
+        sys.stderr.write("safeshell: %s is not an address range like 10.77.0.0/16\n" % args[0])
+        return 2
+    if net not in cur:
+        cur.append(net)
+        save_private(conf_path("keep_ranges"), "".join(c + "\n" for c in cur))
+    sys.stdout.write("Addresses in %s stay visible.\n" % net)
+    return 0
+
+
+def cmd_show_domain(args):
+    if len(args) != 1 or not re.fullmatch(r"[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", args[0]):
+        sys.stderr.write("usage: safeshell --show-domain NAME   (e.g. example.org)\n")
+        return 2
+    cur = [d.decode() for d in _read_lines("show_domains")]
+    if args[0].lower() not in [c.lower() for c in cur]:
+        cur.append(args[0].lower())
+        save_private(conf_path("show_domains"), "".join(c + "\n" for c in cur))
+    sys.stdout.write("%s stays visible at level 4.\n" % args[0])
+    return 0
+
+
+def _join(*parts):
+    return "".join(parts)
+
+
+def selftest_cases():
+    """Fake secrets, built at run time so no scanner mistakes this file for a leak."""
+    R = __import__("random").Random(2026)
+    A = string.ascii_letters + string.digits
+    rnd = lambda n: "".join(R.choice(A) for _ in range(n))
+    gh = _join("gh", "p_", rnd(36))
+    aws = _join("AK", "IA", "".join(R.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(16)))
+    long_tok = rnd(40)
+    pw = "Zq7!mXr2#vLk9"
+    # (must hide?, minimum level that should hide it, line, text that must be gone)
+    hide = [
+        (1, "password label", "DB_PASSWORD=%s" % pw, pw),
+        (1, "json api key", '{"api_key": "%s"}' % long_tok, long_tok),
+        (1, "github token", "token %s" % gh, gh),
+        (1, "cloud key id", "key %s" % aws, aws),
+        (1, "bearer header", "Authorization: Bearer %s" % long_tok, long_tok),
+        (1, "password in a URL", "git clone https://bob:%s@host.test/x" % pw, pw),
+        (1, "mysql -p", "mysql -u root -p%s db" % pw, pw),
+        (1, "password hash", "root:%s:19000:0:99999:7:::" % _join("$6$sa", "ltsalt$", rnd(86)), "$6$saltsalt$"),
+        (1, "quoted password with spaces", "sshpass -p 'two word secret' ssh host", "word secret"),
+        (1, ".pgpass line", "db.test:5432:app:bob:%s" % pw, pw),
+        (1, "password label in German", "Passwort: %s" % pw, pw),
+        (1, "card security code", '{"cvv": "731"}', "731"),
+        (1, "Windows LM:NT hash", "Administrator:500:aad3b435b51404eeaad3b435b51404ee:8846f7eaee8fb117ad06bdd830b7586c:::", "8846f7eaee8fb117ad06bdd830b7586c"),
+        (2, "IP address", "connected to 203.0.114.77 ok", "203.0.114.77"),
+        (2, "MAC address", "link/ether 08:00:27:4e:66:a1", "08:00:27:4e:66:a1"),
+        (2, "email", "mail bob@corp.test", "bob@corp.test"),
+        (3, "home folder", "/home/demoperson/projects", "demoperson"),
+        (3, "search words in a URL", 'GET /search?q=my+private+topic HTTP/1.1', "my+private+topic"),
+        (4, "domain name", "ssh admin@build.acme-secret.net", "acme-secret"),
+    ]
+    stay = [
+        "Version 10.0.19.1 installed", "test_login.py::test_ok pass: 12 failed: 0", "listening on 127.0.0.1:8080",
+        "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1", "Screenshot_20261128_004925.png",
+        "tokenizer: bert", "Primary key: id", "secret: true", "libqt5network5t64 1.2.3", "total 48",
+        "drwxr-xr-x  5 root root 4096 Nov 28 10:20 .", "echo $1$HOME_DIR and price $5$ each", "mytool --password $PASSWORD --user bob",
+        "daemon:*:19000:0:99999:7:::", "order id 4111111111111112",
+    ]
+    return hide, stay
+
+
+def cmd_selftest(args):
+    w = sys.stdout.write
+    hide, stay = selftest_cases()
+    bad = 0
+    w("Running fake secrets through the filter at each level:\n\n")
+    for lvl in LEVELS:
+        e = Engine(lvl, hostnames=[], usernames=["demoperson"])
+        ok_h = n_h = 0
+        for need, name, line, gone in hide:
+            if need > rank(lvl):
+                continue
+            n_h += 1
+            out = e.redact_line((line + "\n").encode()).decode("utf-8", "replace")
+            if gone in out:
+                bad += 1
+                w("  FAIL  level %d did not hide: %s\n" % (rank(lvl), name))
+            else:
+                ok_h += 1
+        ok_s = 0
+        for line in stay:
+            out = e.redact_line((line + "\n").encode()).decode("utf-8", "replace").rstrip("\n")
+            if out != line:
+                bad += 1
+                w("  FAIL  level %d changed a normal line: %s -> %s\n" % (rank(lvl), line, out))
+            else:
+                ok_s += 1
+        w("  level %d %-8s hid %d/%d secrets, left %d/%d normal lines alone\n" % (rank(lvl), LABELS[lvl], ok_h, n_h, ok_s, len(stay)))
+    w("\n%s\n" % ("All checks passed." if not bad else "%d check(s) FAILED. Please report it (see SECURITY.md)." % bad))
+    return 1 if bad else 0
+
+
+def _os_family():
+    info = {}
+    try:
+        with open("/etc/os-release") as f:
+            for ln in f:
+                if "=" in ln:
+                    k, v = ln.rstrip("\n").split("=", 1)
+                    info[k] = v.strip('"')
+    except OSError:
+        return "unknown", "unknown"
+    ids = [info.get("ID", "")] + info.get("ID_LIKE", "").split()
+    fam = "other"
+    for i in ids:
+        i = i.lower()
+        if i in ("debian", "ubuntu", "linuxmint", "kali", "raspbian", "pop"):
+            fam = "Debian family"
+        elif i in ("fedora", "rhel", "centos", "rocky", "almalinux", "ol"):
+            fam = "Red Hat family"
+        elif i in ("arch", "artix", "manjaro", "endeavouros"):
+            fam = "Arch family"
+        elif i in ("suse", "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles"):
+            fam = "SUSE family"
+        elif i == "alpine":
+            fam = "Alpine"
+        if fam != "other":
+            break
+    return info.get("PRETTY_NAME", info.get("ID", "unknown")), fam
+
+
+def _init_system():
+    try:
+        with open("/proc/1/comm") as f:
+            c = f.read().strip()
+    except OSError:
+        return "unknown"
+    return {"systemd": "systemd", "openrc-init": "OpenRC", "runit": "runit", "s6-svscan": "s6",
+            "dinit": "dinit", "init": "init (sysvinit/OpenRC/BusyBox)"}.get(c, c)
+
+
+def cmd_doctor(args):
+    w = sys.stdout.write
+    warn = 0
+
+    def line(ok, text):
+        nonlocal warn
+        if not ok:
+            warn += 1
+        w("  %-5s %s\n" % ("OK" if ok else "WARN", text))
+    name, fam = _os_family()
+    w("safeshell %s doctor\n\n" % VERSION)
+    line(sys.version_info >= (3, 6), "Python %d.%d.%d (needs 3.6 or newer)" % sys.version_info[:3])
+    line(True, "system: %s [%s], init: %s" % (name, fam, _init_system()))
+    sh = os.environ.get("SHELL", "")
+    base = os.path.basename(sh)
+    line(base in ("bash", "zsh"), "login shell: %s%s" % (sh or "(not set)", "" if base in ("bash", "zsh") else
+                                                         "  (limited support: output is filtered, prompt and typing roughly)"))
+    bashv = None
+    bp = shutil.which("bash")
+    if bp:
+        rc, txt = _run([bp, "-c", 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"'])
+        if rc == 0:
+            bashv = txt
+    if bashv:
+        major, minor = [int(x) for x in bashv.split(".")[:2]]
+        line((major, minor) >= (4, 4), "bash %s%s" % (bashv, "" if (major, minor) >= (4, 4) else
+                                                      "  (older than 4.4: no command marker, a slower fallback is used)"))
+    else:
+        line(base != "bash", "bash not found")
+    line(bool(shutil.which("zsh")) or base != "zsh", "zsh %s" % ("found" if shutil.which("zsh") else "not installed (only matters if you use it)"))
+    tty_ok = os.isatty(0) and os.isatty(1)
+    line(tty_ok, "running in a terminal" if tty_ok else "not in a terminal (fine for --filter, not for the protected shell)")
+    term = _detect_terminal()
+    line(True, "terminal looks like: %s" % NAMES.get(term, term))
+    d = conf_dir()
+    try:
+        mode = os.stat(d).st_mode & 0o777
+        line(mode & 0o077 == 0, "config folder %s (mode %o)%s" % (d, mode, "" if mode & 0o077 == 0 else "  others can read it: run chmod 700"))
+    except OSError:
+        line(True, "config folder %s does not exist yet (made on first use)" % d)
+    line(True, "protected now: %s" % ("yes" if _inside() else "no"))
+    hide, stay = selftest_cases()
+    e = Engine("standard", hostnames=[], usernames=[])
+    ok = all(g not in e.redact_line((l + "\n").encode()).decode("utf-8", "replace") for n, _, l, g in hide if n <= 2)
+    line(ok, "filter self-check (standard level)")
+    w("\n%s\n" % ("Everything looks fine." if not warn else "%d thing(s) to look at." % warn))
+    w(NOT_COVERED + "\n")
+    return 0
+
+
+def _risky_files():
+    home = os.path.expanduser("~")
+    names = [".env", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".aws/credentials", ".config/gh/hosts.yml",
+             ".docker/config.json", ".kube/config", ".pgpass", ".my.cnf", ".config/rclone/rclone.conf"]
+    out = [os.path.join(home, n) for n in names]
+    sshd = os.path.join(home, ".ssh")
+    try:
+        for f in sorted(os.listdir(sshd)):
+            if f.startswith("id_") and not f.endswith(".pub"):
+                out.append(os.path.join(sshd, f))
+    except OSError:
+        pass
+    for f in sorted(glob.glob(".env*")) + sorted(glob.glob("*/.env")):
+        out.append(os.path.abspath(f))
+    return out
+
+
+def cmd_discover(args):
+    w = sys.stdout.write
+    w("Where secrets probably are on this machine (names and counts only, never values):\n\n")
+    names = sorted(k for k, v in os.environ.items() if v and not k.startswith("SAFESHELL") and _key_strength(k.encode()))
+    w("Environment variables that look secret (%d): %s\n" % (len(names), ", ".join(names) or "none"))
+    w("  Anything you export is hidden from output automatically.\n\n")
+    e = Engine("secrets", hostnames=[], usernames=[])
+    seen = set()
+    for p in _risky_files():
+        if p in seen or not os.path.isfile(p):
+            continue
+        seen.add(p)
+        try:
+            st = os.stat(p)
+            with open(p, "rb") as f:
+                data = f.read(2000000)
+        except OSError:
+            continue
+        hits = sum(1 for ln in data.split(b"\n") if e.redact(_fold(ln)) != _fold(ln))
+        loose = st.st_mode & 0o077
+        w("  %-44s %d line(s) hold secrets%s\n" % (p.replace(os.path.expanduser("~"), "~"), hits,
+                                                    "   mode %o: others can read it" % (st.st_mode & 0o777) if loose else ""))
+    hist = os.environ.get("HISTFILE") or os.path.expanduser("~/.bash_history")
+    try:
+        with open(hist, "rb") as f:
+            lines = f.read().split(b"\n")
+        hits = sum(1 for ln in lines if e.redact(_fold(ln)) != _fold(ln))
+        w("\nShell history %s: %d of %d line(s) look like they hold secrets.  See: safeshell --delete --dry-run\n" % (
+            hist.replace(os.path.expanduser("~"), "~"), hits, len(lines)))
+    except OSError:
+        pass
+    w("\nThe safest fix is at the source: keep secrets out of files you show, or show a demo account.\n")
+    return 0
+
+
+def cmd_preflight(args):
+    w = sys.stdout.write
+    paths = []
+    for a in args:
+        if os.path.isdir(a):
+            for pat in (".env*", "*.env", "docker-compose*.y*ml", "compose*.y*ml", "*.conf", "*.ini", "*.cfg"):
+                paths.extend(sorted(glob.glob(os.path.join(a, pat))))
+        else:
+            paths.append(a)
+    if not args:
+        for pat in (".env*", "*.env", "docker-compose*.y*ml", "compose*.y*ml"):
+            paths.extend(sorted(glob.glob(pat)))
+    if not paths:
+        sys.stderr.write("safeshell: no files given and no .env or compose files here. usage: safeshell --preflight FILE...\n")
+        return 2
+    lvl = load_level() or "standard"
+    e = Engine(lvl, known=load_known_values(), allow=load_allow_patterns(), show_domains=load_show_domains(),
+               aliases=False, keep_ranges=load_keep_ranges(), ports=(load_ports() == "on"))
+    w("Preflight at level %d %s: which lines would be hidden if shown on screen.\n" % (rank(lvl), LABELS[lvl]))
+    total = 0
+    for p in paths:
+        try:
+            with open(p, "rb") as f:
+                data = f.read(4000000)
+        except OSError as exc:
+            sys.stderr.write("safeshell: cannot read %s: %s\n" % (p, exc.strerror))
+            continue
+        hits = []
+        for i, ln in enumerate(data.split(b"\n"), 1):
+            plain = ln.rstrip(b"\r")
+            red = e.redact_line(plain + b"\n").rstrip(b"\n")
+            if red != plain:
+                hits.append((i, red))
+        total += len(hits)
+        w("\n%s: %d line(s) would be hidden\n" % (p, len(hits)))
+        for i, red in hits[:15]:
+            w("  line %d: %s\n" % (i, _preview(red)))
+        if len(hits) > 15:
+            w("  ... and %d more\n" % (len(hits) - 15))
+    w("\n%s\n" % ("Nothing here would need hiding." if not total else
+                  "Showing these files is safe only because safeshell hides them. Better: don't show them, or use fake values."))
+    w("Also avoid on camera: docker compose config, docker inspect, env, printenv (they print real values).\n")
+    return 0
+
+
+def cmd_filter(args):
+    lvl = None
+    rest = list(args)
+    if "--level" in rest:
+        i = rest.index("--level")
+        lvl = norm_level(rest[i + 1]) if i + 1 < len(rest) else None
+        if not lvl:
+            sys.stderr.write("safeshell: --filter --level takes 1-4 or a level name\n")
+            return 2
+        del rest[i:i + 2]
+    if rest:
+        sys.stderr.write("usage: safeshell --filter [--level L] < input > output\n")
+        return 2
+    e = build_engine(None, level=lvl)
+    out = getattr(sys.stdout, "buffer", sys.stdout)
+    inp = getattr(sys.stdin, "buffer", sys.stdin)
+    for line in iter(inp.readline, b""):
+        out.write(e.redact_line(line))
+        out.flush()
+    return 0
+
+
+def cmd_unredact(args):
+    nonce = os.environ.get("SAFESHELL_NONCE")
+    inp = getattr(sys.stdin, "buffer", sys.stdin)
+    out = getattr(sys.stdout, "buffer", sys.stdout)
+    if not nonce:
+        sys.stderr.write("safeshell: unredact only does something inside safeshell; passing text through.\n")
+        for chunk in iter(lambda: inp.read(65536), b""):
+            out.write(chunk)
+        return 0
+    live = norm_level(os.environ.get("SAFESHELL_LEVEL_OVERRIDE")) or load_level()
+    if (rank(live) if live else int(os.environ.get("SAFESHELL_LEVEL") or 0)) == 4:
+        try:
+            with open("/dev/tty", "r+") as tty_:
+                tty_.write("safeshell: level 4 is for live streams. Show this output unhidden? [y/N] ")
+                tty_.flush()
+                if tty_.readline().strip().lower() not in ("y", "yes"):
+                    sys.stderr.write("Not shown.\n")
+                    return 1
+        except OSError:
+            sys.stderr.write("safeshell: cannot ask for confirmation at level 4; not showing.\n")
+            return 1
+    mark = b"\x1e" + nonce.encode() + b"\x1e"
+    for line in iter(inp.readline, b""):
+        out.write(mark + line)
+        out.flush()
+    return 0
+
+
+def cmd_panic(args):
+    sys.stdout.write("\033c\033[3J\033[H")
+    sys.stdout.flush()
+    return 0
+
+
+def cmd_init(args):
+    if len(args) != 1 or args[0] not in ("bash", "zsh"):
+        sys.stderr.write("usage: safeshell --init bash|zsh\n")
+        return 2
+    sys.stdout.write("""# safeshell helpers - add to your ~/.%src (optional)
+ss-panic() { printf '\\033c\\033[3J'; }                     # clear screen and scrollback
+ss-forget() { safeshell --historyerase "${1:-5}" --yes; history -c; history -r; }   # drop the last N history lines
+""" % ("bashrc" if args[0] == "bash" else "zshrc"))
+    return 0
+
+
+def harden_process():
+    """Best effort, never fatal: no core dump, and not dumpable, so a crash cannot write what this process
+    holds to disk and another process of the same user cannot read its memory through ptrace or /proc/PID/mem.
+    (Root can still read it. This is a display filter, not a security boundary.)"""
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except Exception:
+        pass
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0)          # PR_SET_DUMPABLE = 0 (Linux)
+    except Exception:
+        pass
+
+
+def main():
+    harden_process()
+    argv0 = os.path.basename(sys.argv[0])
+    args = sys.argv[1:]
+    if argv0 == "unredact":
+        return cmd_unredact(args)
+    if not args:
+        return run_session()
+    a, rest = args[0], args[1:]
+    if a in ("-h", "--help", "help"):
+        sys.stdout.write(HELP)
+        return 0
+    if a in ("-V", "--version", "version"):
+        sys.stdout.write("safeshell %s\n" % VERSION)
+        return 0
+    table = {"--setup": cmd_setup, "--status": cmd_status, "--level": cmd_level, "--aliases": cmd_aliases, "--ports": cmd_ports,
+             "--keep": cmd_keep, "--show-domain": cmd_show_domain, "--doctor": cmd_doctor,
+             "--selftest": cmd_selftest, "--preflight": cmd_preflight, "--discover": cmd_discover,
+             "--filter": cmd_filter, "--unredact": cmd_unredact, "--panic": cmd_panic, "--init": cmd_init,
+             "--history": cmd_history, "--delete": cmd_delete, "--historyerase": cmd_historyerase,
+             "--scroll": cmd_scroll}
+    fn = table.get(a)
+    if fn is None:
+        sys.stderr.write("safeshell: unknown option %s\n%s" % (a, USAGE))
+        return 2
+    rc = fn(rest)
+    return rc if isinstance(rc, int) else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        sys.exit(0)
+SAFESHELL_PROGRAM_END_26FDA909AA
+  cat > "$SS_TMP/install.sh" <<'SAFESHELL_INSTALLER_END_2502F69D4C'
+#!/bin/sh
+# safeshell installer (POSIX sh: dash, bash, ash, ksh, zsh in sh mode).
+# Safe to run again. It changes only:
+#   <prefix>/bin/safeshell      the program (one file)
+#   <prefix>/bin/unredact       a link to it
+#   ~/.config/safeshell/        created if missing; your existing settings are kept
+#   ~/.bashrc                   ONLY if it holds the old v7 block: that block is replaced by a
+#                               one-line PATH block, after a dated backup of ~/.bashrc
+# It asks no questions (so it also works when piped: sh install.sh).
+set -eu
+
+VERSION="8.1.1"
+PREFIX="${HOME}/.local"
+KEEP_BASHRC=0
+UNINSTALL=0
+ADD_PATH=0
+DRY=0
+
+usage() {
+  cat <<'USAGE'
+usage: sh install.sh [options]
+  --prefix DIR      install under DIR/bin (default: ~/.local)
+  --keep-bashrc     do not touch ~/.bashrc, even if it has the old v7 block
+  --add-path        add a PATH line for the install folder to ~/.bashrc if it is missing
+  --uninstall       remove the program and link (your settings are kept)
+  --dry-run         show what would happen, change nothing
+  -h, --help        this text
+USAGE
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) [ $# -ge 2 ] || { echo "install: --prefix needs a folder" >&2; exit 2; }; PREFIX=$2; shift ;;
+    --keep-bashrc) KEEP_BASHRC=1 ;;
+    --add-path) ADD_PATH=1 ;;
+    --uninstall) UNINSTALL=1 ;;
+    --dry-run) DRY=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "install: unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+BIN="$PREFIX/bin"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/safeshell"
+RC="$HOME/.bashrc"
+START='# >>> safeshell >>>'
+END='# <<< safeshell <<<'
+
+say() { printf '%s\n' "$*"; }
+do_() { if [ "$DRY" = 1 ]; then say "  (dry run) $*"; else "$@"; fi; }
+
+path_block() {
+  shown=$BIN
+  case "$BIN" in "$HOME"/*) shown="\$HOME${BIN#"$HOME"}" ;; esac
+  printf '%s\n' "$START"
+  printf '%s\n' '# (added by the safeshell installer; safe to delete if the folder is already on your PATH)'
+  # shellcheck disable=SC2016
+  printf 'case ":$PATH:" in *":%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$shown" "$shown"
+  printf '%s\n' "$END"
+}
+
+has_block() { [ -f "$RC" ] && grep -q "^$START\$" "$RC" 2>/dev/null; }
+
+# Replace (or remove) the marked block in ~/.bashrc. $1 = replace | remove
+edit_block() {
+  tmp="$RC.safeshell.tmp.$$"
+  blk="$RC.safeshell.blk.$$"
+  path_block > "$blk"
+  awk -v s="$START" -v e="$END" -v mode="$1" -v f="$blk" '
+    $0 == s { if (mode == "replace") { while ((getline l < f) > 0) print l } skip = 1; next }
+    $0 == e { skip = 0; next }
+    !skip { print }' "$RC" > "$tmp"
+  cat "$tmp" > "$RC"          # keeps the file's owner, mode and any symlink
+  rm -f "$tmp" "$blk"
+}
+
+backup_rc() {
+  stamp=$(date +%Y%m%d%H%M%S 2>/dev/null || echo now)
+  bak="$RC.safeshell-backup-$stamp"
+  cp -p "$RC" "$bak"
+  say "  backed up ~/.bashrc to $bak"
+}
+
+# ---------------------------------------------------------------- uninstall
+if [ "$UNINSTALL" = 1 ]; then
+  say "Removing safeshell from $BIN ..."
+  if [ -L "$BIN/unredact" ] || [ -f "$BIN/unredact" ]; then do_ rm -f "$BIN/unredact"; fi
+  if [ -f "$BIN/safeshell" ]; then do_ rm -f "$BIN/safeshell"; fi
+  if has_block && [ "$KEEP_BASHRC" = 0 ] && [ "$DRY" = 0 ]; then
+    backup_rc
+    edit_block remove
+    say "  removed the safeshell block from ~/.bashrc"
+  fi
+  say "Done. Your settings and history choices in $CONF were kept; delete that folder to remove them too."
+  exit 0
+fi
+
+# ------------------------------------------------------------------ install
+HERE=$(cd "$(dirname "$0")" && pwd)
+SRC="${SAFESHELL_SRC:-}"
+if [ -z "$SRC" ]; then
+  if [ -f "$HERE/bin/safeshell" ]; then SRC="$HERE/bin/safeshell"
+  elif [ -f "$HERE/safeshell" ]; then SRC="$HERE/safeshell"
+  else echo "install: cannot find the safeshell program next to install.sh" >&2; exit 1; fi
+fi
+
+PY=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' 2>/dev/null; then
+    PY=$cand; break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "install: safeshell needs Python 3.6 or newer (python3). Install it with your package manager:" >&2
+  echo "           Debian/Ubuntu: sudo apt install python3     Fedora/RHEL: sudo dnf install python3" >&2
+  echo "           Arch/Artix:    sudo pacman -S python        openSUSE:    sudo zypper install python3" >&2
+  echo "           Alpine:        sudo apk add python3" >&2
+  exit 1
+fi
+"$PY" -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$SRC" 2>/dev/null || { echo "install: $SRC does not look like a valid safeshell program" >&2; exit 1; }
+
+old=""
+if [ -f "$BIN/safeshell" ]; then
+  old=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' "$BIN/safeshell" | head -n 1)
+fi
+if [ -n "$old" ] && [ "$old" != "$VERSION" ]; then say "Upgrading safeshell $old -> $VERSION"; else say "Installing safeshell $VERSION"; fi
+
+do_ mkdir -p "$BIN"
+if [ "$DRY" = 0 ]; then
+  cp "$SRC" "$BIN/safeshell.new.$$"
+  chmod 755 "$BIN/safeshell.new.$$"
+  mv -f "$BIN/safeshell.new.$$" "$BIN/safeshell"
+  rm -f "$BIN/unredact"
+  ln -s safeshell "$BIN/unredact"
+else
+  say "  (dry run) copy $SRC to $BIN/safeshell and link $BIN/unredact"
+fi
+say "  program: $BIN/safeshell (and a link: unredact)"
+
+if [ "$DRY" = 0 ]; then
+  mkdir -p "$CONF"
+  chmod 700 "$CONF" 2>/dev/null || true
+fi
+
+# the old v7 block: replace it by a PATH-only block (v8 needs nothing in ~/.bashrc)
+if has_block; then
+  if [ "$KEEP_BASHRC" = 1 ]; then
+    say "  ~/.bashrc still has the old v7 block (kept, as asked). It is not needed any more."
+  elif [ "$DRY" = 1 ]; then
+    say "  (dry run) would replace the old v7 block in ~/.bashrc with a one-line PATH block"
+  else
+    backup_rc
+    edit_block replace
+    say "  replaced the old v7 block in ~/.bashrc with a one-line PATH block (v8 needs nothing else there)"
+  fi
+elif [ -f "$RC" ] && grep -q 'safeshell toggles (added by installer)' "$RC" 2>/dev/null; then
+  say "  NOTE: ~/.bashrc has old v5 safeshell lines (safeoff/safeon/safestatus). Delete them by hand."
+fi
+
+on_path=0
+case ":$PATH:" in *":$BIN:"*) on_path=1 ;; esac
+if [ "$on_path" = 0 ] && [ "$ADD_PATH" = 1 ] && [ "$DRY" = 0 ] && ! has_block; then
+  touch "$RC"
+  { printf '\n'; path_block; } >> "$RC"
+  say "  added a PATH line for $BIN to ~/.bashrc"
+  on_path=2
+fi
+
+say ""
+say "Done."
+if [ "$on_path" = 0 ]; then
+  say "NOTE: $BIN is not on your PATH yet. Add this line to your shell's startup file, then open a new terminal:"
+  say "      export PATH=\"$BIN:\$PATH\""
+  say "      (or run this installer again with --add-path to have it added to ~/.bashrc)"
+fi
+say "Next:"
+say "  safeshell --doctor     check your shell and terminal"
+say "  safeshell --setup      choose how careful it is and which names to hide"
+say "  safeshell              turn protection on (type exit to leave)"
+case "$(basename "${SHELL:-}")" in
+  bash|zsh) : ;;
+  *) say "Note: your login shell is '${SHELL:-unknown}'. bash and zsh are fully supported; others are limited." ;;
+esac
+SAFESHELL_INSTALLER_END_2502F69D4C
+  sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    elif command -v python3 >/dev/null 2>&1; then python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+    else echo "none"; fi
+  }
+  want_prog=ea9947cbbc590c821329f0734c74a7bfd2f9130077466faa5b94cf21285180c9
+  want_inst=c5d8b6f462ed2b54bb82de7778637f37f52fa79928add9a642f60208ab4d9702
+  got_prog=$(sha256_of "$SS_TMP/safeshell")
+  got_inst=$(sha256_of "$SS_TMP/install.sh")
+  if [ "$got_prog" = none ]; then echo "safeshell: no sha256 tool found, so the checksum was not checked." >&2
+  elif [ "$got_prog" != "$want_prog" ] || [ "$got_inst" != "$want_inst" ]; then
+    echo "safeshell: the checksum does not match. The file was damaged or changed. Nothing was installed." >&2; exit 1
+  fi
+  sh "$SS_TMP/install.sh" "$@"
+)
+safeshell_install "$@"

@@ -47,6 +47,10 @@ KNOWN LIMITS
   - A bare domain (allegro.pl) is not hidden at level 4 without http:// or www.
   - `password=changeme` is hidden on purpose.
   - fish and other shells: output is filtered, the prompt and typing are rougher.
+  - Memory: the number table behind --aliases holds keyed digests, and the process is not dumpable and writes
+    no core file (Linux), so another process of your own user cannot read the filter's memory. Root still can,
+    and the filter keeps recent secret values in plain text to find them again. The shell underneath is not
+    protected. Typed commands reach the history file (see `safeshell --history off`).
   - A boot menu, an emergency shell (init=/bin/bash) and everything before you
     type `safeshell` are unprotected.
   - `docker compose config`, `docker inspect` and `.env` files are the usual

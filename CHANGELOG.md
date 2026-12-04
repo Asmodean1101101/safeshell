@@ -8,6 +8,44 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.1.1
+----------------------
+  Memory
+  - The table behind numbered stand-ins (<IP-1>, <KEY-2>...) no longer holds the real values. It keeps a
+    keyed digest (BLAKE2b, 16 bytes, random key made fresh for each session) of each value, which is all
+    it needs to give the same value the same number. The key lives only in memory and is carried across
+    a settings reload so numbers stay stable.
+  - The process now sets no core dump (limit 0) and "not dumpable" at start (Linux, best effort, never
+    fatal). Another process of the same user can no longer read its memory through /proc/PID/mem,
+    /proc/PID/environ, /proc/PID/maps or ptrace (gdb, gcore). Root can still read it.
+  What this does and does not cover (read this)
+  - The number table holds digests. The filter still holds real values: it keeps the last 300 secret
+    values it learned and the values you registered (`secret NAME`, environment secrets) in plain text,
+    because it must find them again inside later text. So a memory dump of the filter, by root, still shows
+    real values. Hiding those too would mean a different way of matching repeats, and is not done.
+  - Values also pass through memory briefly while a line is being filtered (not wiped afterwards).
+  - The shell running underneath is a separate process and is NOT protected: a new program resets the
+    "not dumpable" flag, so another process of the same user can read your shell's memory, as with any
+    normal terminal. This is not new.
+  - A short, guessable value (an IPv4 address) could be recovered from its digest by someone who also holds
+    the key. Passwords and tokens cannot.
+  - Typed commands go to the shell's history file as before (mode 0600). `safeshell --history off`,
+    `--delete` and `--historyerase` are the tools for that.
+  Attack test (a second program playing an unprivileged attacker; fake canary secrets; one Linux sandbox,
+  numbering on, a real session in a pseudo-terminal; 8.0.2 and 8.1.1 side by side)
+    Attacker                                              8.0.2                    8.1.1
+    Another user reads the filter's memory                blocked                  blocked
+    Same user reads /proc/PID/mem                         read it; found canaries  blocked
+    Same user attaches with ptrace                        attached                 blocked
+    Same user reads /proc/PID/environ and maps           readable                 blocked
+    Core-dump limit on the running filter                 unlimited                0
+    Root scans the filter (out of scope)                  canaries found           canaries found (learned list)
+    Same user scans the shell underneath                  canaries found           canaries found (unchanged)
+  Not shown by the test: the crash-and-core-file check was inconclusive (the old version wrote no core file
+  in that sandbox either), so only the core limit of 0 and the unit test back that claim. Not tested on a
+  desktop, on other distributions, with zsh, or under Yama ptrace_scope.
+  Tests: 6 new (tests/test_memory.py). Full suite: 136 run, all pass, 1 skipped.
+
 WHAT CHANGED IN v8.0.2
 ----------------------
   Policy

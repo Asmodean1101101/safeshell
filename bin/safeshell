@@ -15,6 +15,7 @@ One file, standard library only, Python 3.6 or newer. Run `safeshell --help`.
 import base64
 import fcntl
 import glob
+import hashlib
 import os
 import pty
 import re
@@ -34,7 +35,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.0.2"
+VERSION = "8.1.1"
 
 # =============================================================================
 # Levels
@@ -792,6 +793,7 @@ class Engine(object):
         self.ports = ports
         self._amap = {}
         self._acount = {}
+        self._akey = os.urandom(32)                    # per-session key: the number table holds keyed digests, never the values
         self.keep = []
         for r in keep_ranges:
             try:
@@ -855,7 +857,7 @@ class Engine(object):
             value = value.lower()
         if kind == b"KNOWN":
             value = re.sub(rb"[-_. ]", b"", value)         # client-acme, ClientAcme, client_acme are one name
-        key = (kind, bytes(value))
+        key = (kind, hashlib.blake2b(bytes(value), key=self._akey, digest_size=16).digest())
         n = self._amap.get(key)
         if n is None:
             n = self._acount[kind] = self._acount.get(kind, 0) + 1
@@ -1815,7 +1817,7 @@ def build_engine(nonce=None, level=None, old=None):
                show_domains=load_show_domains(), nonce=nonce, aliases=(load_aliases() == "on"),
                keep_ranges=load_keep_ranges(), ports=(load_ports() == "on"))
     if old is not None:                                   # keep what was learned while running
-        e._amap, e._acount = old._amap, old._acount
+        e._amap, e._acount, e._akey = old._amap, old._acount, old._akey
         e.learned = old.learned
         for v in old.registered:
             if v not in e.registered:
@@ -3115,7 +3117,24 @@ ss-forget() { safeshell --historyerase "${1:-5}" --yes; history -c; history -r; 
     return 0
 
 
+def harden_process():
+    """Best effort, never fatal: no core dump, and not dumpable, so a crash cannot write what this process
+    holds to disk and another process of the same user cannot read its memory through ptrace or /proc/PID/mem.
+    (Root can still read it. This is a display filter, not a security boundary.)"""
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except Exception:
+        pass
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0)          # PR_SET_DUMPABLE = 0 (Linux)
+    except Exception:
+        pass
+
+
 def main():
+    harden_process()
     argv0 = os.path.basename(sys.argv[0])
     args = sys.argv[1:]
     if argv0 == "unredact":

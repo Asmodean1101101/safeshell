@@ -35,7 +35,7 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(os.access(prog, os.X_OK))
         self.assertTrue(os.path.islink(os.path.join(self.bin, "unredact")))
         v = subprocess.run([prog, "--version"], stdout=subprocess.PIPE, env=dict(os.environ, HOME=self.home))
-        self.assertIn(b"8.0.2", v.stdout)
+        self.assertIn(b"8.1.1", v.stdout)
         self.assertEqual(oct(os.stat(os.path.join(self.home, ".config", "safeshell")).st_mode & 0o777), "0o700")
         r = sh_run(self.SHELL, INSTALL, self.home, "--uninstall")
         self.assertEqual(r.returncode, 0, r.stdout.decode())
