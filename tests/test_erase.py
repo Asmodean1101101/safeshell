@@ -6,6 +6,7 @@ import contextlib
 import errno
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -409,14 +410,35 @@ class OpenShells(Base):
 
 
 class FstrimHint(unittest.TestCase):
-    def test_ssd_gets_the_trim_command_with_the_mount_point(self):
-        f0, s0, m0 = ss._fs_type, ss._is_ssd, ss._mount_of
-        ss._fs_type, ss._is_ssd, ss._mount_of = (lambda p: "ext4"), (lambda p: True), (lambda p: ("/home", "ext4"))
+    def notes(self, ssd, discard):
+        f0, s0, m0, d0 = ss._fs_type, ss._is_ssd, ss._mount_of, ss._can_discard
+        ss._fs_type, ss._is_ssd, ss._mount_of, ss._can_discard = (lambda p: "ext4"), (lambda p: ssd), (lambda p: ("/home", "ext4")), (lambda p: discard)
         try:
-            notes = ss._scrub_notes(["/home/u/h"])
+            return ss._scrub_notes(["/home/u/h"])
         finally:
-            ss._fs_type, ss._is_ssd, ss._mount_of = f0, s0, m0
-        self.assertTrue(any("sudo fstrim -v /home" in n for n in notes))
+            ss._fs_type, ss._is_ssd, ss._mount_of, ss._can_discard = f0, s0, m0, d0
+
+    def test_ssd_that_accepts_discard_gets_the_trim_command_with_the_mount_point(self):
+        self.assertTrue(any("sudo fstrim -v /home" in n for n in self.notes(True, True)))
+
+    def test_ssd_that_refuses_discard_is_told_why_and_gets_no_fstrim_command(self):
+        notes = self.notes(True, False)
+        self.assertFalse(any("sudo fstrim" in n for n in notes))
+        self.assertTrue(any("does not accept discard" in n for n in notes))
+
+    def test_ssd_with_unknown_discard_support_gets_no_trim_advice(self):
+        notes = self.notes(True, None)
+        self.assertFalse(any("fstrim" in n for n in notes))
+
+    def test_can_discard_reads_the_kernel_flag(self):
+        real = ss.os.stat
+        d = tempfile.mkdtemp()
+        try:
+            self.assertIn(ss._can_discard(d), (True, False, None))
+            self.assertIsNone(ss._can_discard("/nonexistent/x"))
+        finally:
+            ss.os.stat = real
+            shutil.rmtree(d, ignore_errors=True)
 
     def test_a_spinning_disk_gets_no_trim_hint(self):
         f0, s0 = ss._fs_type, ss._is_ssd

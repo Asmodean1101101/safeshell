@@ -33,8 +33,9 @@ WHAT CHANGED IN v8.2.0
     continued with a trailing backslash, are matched and removed whole in --historyerase N, --match and --delete.
     Before, only one line was cut, which would have corrupted the file.
   - After each erase safeshell lists your shells that are open on a terminal (they can write the erased entries back
-    when they close) and, on an SSD, prints the fstrim command. It never runs sudo.
-  - New tests/test_erase.py (42 tests; they only touch temporary folders). Not tested: a real btrfs or SSD, and a terminal prompt (the tests pass
+    when they close) and, on an SSD that accepts discard, prints the fstrim command. A disk that refuses discard (an
+    encrypted LUKS volume, normally) is told so instead, and gets no fstrim advice. It never runs sudo.
+  - New tests/test_erase.py (45 tests; they only touch temporary folders). Not tested: a real btrfs or SSD, and a terminal prompt (the tests pass
     --yes or run without a terminal).
 
 WHAT CHANGED IN v8.1.3

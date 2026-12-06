@@ -404,8 +404,10 @@ Good to know:
   - Your open shells hold history in memory and can write erased entries back
     when they close. After each erase safeshell lists the shells of yours that
     are open on a terminal, so you know where to run  history -c; history -r
-  - On an SSD it prints the command (sudo fstrim -v <mount point>) that lets
-    the drive clean freed cells sooner. It never runs sudo itself.
+  - On an SSD that accepts discard it prints the command (sudo fstrim -v
+    <mount point>) that lets the drive clean freed cells sooner. An encrypted
+    (LUKS) disk normally refuses discard; safeshell says so and does not suggest
+    fstrim. It never runs sudo itself.
   - The best fix is not to type secrets at all. Use `secret`.
 
 

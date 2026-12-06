@@ -2520,6 +2520,23 @@ def _is_ssd(path):
     return None
 
 
+def _can_discard(path):
+    # Does the device under `path` accept discard (TRIM)? True / False, None when it cannot be read. A LUKS volume
+    # refuses it unless it was opened with the "discard" option, so fstrim would only print an error there.
+    try:
+        dev = os.stat(path).st_dev
+        base = "/sys/dev/block/%d:%d" % (os.major(dev), os.minor(dev))
+    except OSError:
+        return None
+    for cand in (base + "/queue/discard_max_bytes", base + "/../queue/discard_max_bytes"):
+        try:
+            with open(cand) as f:
+                return int(f.read().strip() or 0) > 0
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def _scrub_notes(paths):
     # Honest limits for the disks these files sit on. One line per distinct problem.
     notes, seen = [], set()
@@ -2537,7 +2554,12 @@ def _scrub_notes(paths):
             seen.add("ssd")
             notes.append("This is an SSD: its controller may keep the old bytes in cells it has remapped. The overwrite lowers "
                          "the risk, it does not remove it. Rotate any secret that was in these files.")
-            notes.append("To let the drive clean freed cells sooner, run (needs root): sudo fstrim -v %s" % (_mount_of(path)[0] or "/"))
+            can = _can_discard(path)
+            if can:
+                notes.append("To let the drive clean freed cells sooner, run (needs root): sudo fstrim -v %s" % (_mount_of(path)[0] or "/"))
+            elif can is False:
+                notes.append("This disk does not accept discard (usual for an encrypted LUKS volume), so fstrim cannot help here. "
+                             "That is normal: turning discard on for LUKS shows which blocks are unused, so do not enable it just for this.")
     notes.append("Backups and snapshots (restic, Timeshift, ...) taken earlier still hold the old text.")
     return notes
 
@@ -2667,8 +2689,7 @@ def _tell_open_shells(w):
     sh = _open_shells()
     if sh:
         w("%d of your shells are open on a terminal (%s). Each keeps history in memory and can write the erased "
-          "entries back when it closes. In each one run:  history -c; history -r   (fish: history clear is not needed, "
-          "just close it)\n" % (len(sh), ", ".join("%s pid %d" % (n, p) for p, n in sh[:6]) + (", ..." if len(sh) > 6 else "")))
+          "entries back when it closes. In each bash or zsh one run:  history -c; history -r   (a fish shell: just close it)\n" % (len(sh), ", ".join("%s pid %d" % (n, p) for p, n in sh[:6]) + (", ..." if len(sh) > 6 else "")))
     else:
         w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
 
