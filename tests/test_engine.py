@@ -97,7 +97,7 @@ BENIGN_ALL = [
     "Token count: 1532", "Authorization header missing", "Authorization: Basic",
     "id 4532015112830366 ordered", "opencv-python              5.0.0.93", "libqt5network5t64 1.2.3",
     "[kworker/0:0H-events_highpri]", "PATH=/usr/bin:/bin", "total 48", "drwxr-xr-x  5 root root 4096 Nov 28 10:20 .",
-    "Screenshot_20261128_004925.png", "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1",
+    "Screenshot_20261128_004925.png",
     "index 83db48f..bf2a3c1 100644", "Listening on 127.0.0.1:8080", "      - \"127.0.0.1:9271:9271\"   # API",
     "GIT_EDITOR=true", "self.name = x", "obj.run()", "Reading package lists... Done",
     "Setting up libssl3t64:amd64 (3.0.13-0ubuntu3.4) ...", "node v20.11.1, npm 10.2.4, python 3.12.3",
@@ -110,6 +110,7 @@ BENIGN_ALL = [
 BENIGN_LOW = [
     "Author: Jane Doe <jane at example>", "script.pl and notes.it", "bob went to the store",
     "Welcome to Ubuntu 24.04 LTS (GNU/Linux 6.8.0-45-generic x86_64)", "listening on ::1 port 631",
+    "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1",   # a harmless hash: shown below level 3
 ]
 
 
@@ -270,7 +271,8 @@ class FeatureTests(unittest.TestCase):
             e = engine(lvl)
             for h in hashes:
                 out = red(e, "user:" + h + ":19000:0")
-                self.assertIn("<HASH>", out, (lvl, h))
+                self.assertIn("<REDACTED>", out, (lvl, h))
+                self.assertNotIn("<HASH>", out, (lvl, h))
                 self.assertNotIn(h[4:20], out, (lvl, h))
 
     def test_shell_dollar_variables_are_not_hashes(self):

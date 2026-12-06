@@ -67,9 +67,119 @@ class Numbering(unittest.TestCase):
 
     def test_every_category_is_numbered(self):
         out = red(self.eng(), self.TEXT)
-        for kind in ("IP", "USER", "KNOWN", "REDACTED", "CC", "HASH", "URL_CRED", "INTERNAL_HOST", "EMAIL", "UUID", "DOMAIN", "PORT", "QUERY"):
+        for kind in ("IP", "USER", "KNOWN", "REDACTED", "CC", "URL_CRED", "INTERNAL_HOST", "EMAIL", "UUID", "DOMAIN", "PORT", "QUERY"):
             self.assertRegex(out, r"<%s-\d+>" % kind, kind)
         self.assertNotRegex(out, r"<[A-Z_]+>(?!\w)(?<!<HOST>)", "an un-numbered placeholder is left: " + out)
+
+    def test_hashes_share_the_global_redacted_counter(self):
+        h1 = "$6$saltsalt$" + "A1b2C3d4" * 10
+        h2 = "$2b$12$" + "abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+        e = self.eng()
+        out = lines(e, "a:%s\nb:%s\nc:%s\nd:%s" % (h1, h2, h1, "password=" + PW))
+        self.assertEqual(out, ["a:<REDACTED-1>", "b:<REDACTED-2>", "c:<REDACTED-1>", "d:password=<REDACTED-3>"])
+        self.assertNotIn("HASH", "".join(out))
+        self.assertEqual(red(engine("secrets"), "a:%s" % h1), "a:<REDACTED>")
+
+    def test_safe_hashes_hide_only_at_level_3_and_up(self):
+        sha = "9fceb02d0ae598e95dc970b74767f19372d61af8"
+        digest = "sha256:" + "a1b2c3d4e5f6071" * 4 + "abcd"
+        layer = "/var/lib/docker/overlay2/" + "7f3a9c1e5b2d84a06c9e1f3b5d7a9c2e4f6b8d0a1c3e5f7a9b2d4c6e8f01a3b5" + "/merged"
+        for lvl in ss.LEVELS:
+            e = engine(lvl)
+            shown = lvl in ("secrets", "standard")
+            for text in ("commit " + sha, digest, sha + "  file.tar.gz", layer):
+                out = red(e, text)
+                if shown:
+                    self.assertEqual(out, text, (lvl, text[:20]))
+                else:
+                    self.assertIn("<REDACTED>", out, (lvl, text[:20]))
+                    self.assertNotIn("<HASH>", out)
+            # a password hash is a secret: hidden at every level
+            self.assertIn("<REDACTED>", red(e, "root:$6$saltsalt$" + "A1b2C3d4" * 10 + ":1"), lvl)
+
+    def test_image_variables_in_an_env_file_hold_safe_hashes(self):
+        d = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        for text in ("IMG_NGINX=" + d, 'IMG_GLUETUN="' + d + '"', "export IMG_NGINX=" + d, "IMAGE_ID: " + d,
+                     "IMG_NGINX=nginx@sha256:" + d):
+            for lvl in ss.LEVELS:
+                out = red(engine(lvl), text)
+                if lvl in ("secrets", "standard"):
+                    self.assertEqual(out, text, (lvl, text[:24]))
+                else:
+                    self.assertIn("<REDACTED>", out, (lvl, text[:24]))
+                    self.assertNotIn(d[:16], out)
+        self.assertEqual(red(engine("standard"), "IMG_NGINX=nginx:1.27-alpine"), "IMG_NGINX=nginx:1.27-alpine")
+
+    def test_credential_grade_hashes_are_hidden_even_at_level_1(self):
+        h32 = "8846f7eaee8fb117ad06bdd830b7586c"
+        cases = [
+            "admin::CORP:1122334455667788:" + h32 + ":0101000000000000" + "ab" * 20,           # NetNTLMv2
+            "admin::CORP:" + "ab" * 24 + ":" + "cd" * 24 + ":1122334455667788",               # NetNTLMv1
+            "$krb5tgs$23$*svc$CORP.LOCAL$spn*$" + "ab12" * 8 + "$" + "cd34" * 40,           # kerberoast
+            "$krb5asrep$23$user@CORP.LOCAL:" + "ab12" * 8 + "$" + "cd34" * 40,              # AS-REP roast
+            "root | *2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19 | localhost",                 # MySQL
+            "app:md5" + h32,                                                                 # PostgreSQL md5
+            "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0$" + "A" * 43 + "=:" + "B" * 43 + "=",       # PostgreSQL SCRAM
+            "$DCC2$10240#user#" + h32,                                                       # cached domain logon
+            "enable secret 9 $9$abcdefghijklmn$" + "A1b2C3d4E5" * 4 + "abc",                  # Cisco type 9
+            "username bob password 7 0822455D0A16",                                          # Cisco type 7
+        ]
+        for lvl in ss.LEVELS:
+            e = engine(lvl)
+            for c in cases:
+                out = red(e, c)
+                self.assertIn("<REDACTED>", out, (lvl, c[:30]))
+                self.assertNotIn(h32, out)
+                self.assertNotIn("0822455D0A16", out)
+
+    def test_checksum_commands_and_globs_are_not_credential_hashes(self):
+        h32 = "8846f7eaee8fb117ad06bdd830b7586c"
+        for lvl in ("secrets", "standard"):
+            for line in ("md5sum " + h32, "sha256sum " + h32 + "  f", "ls *.txt *.md end", "echo $8$ and $9$ ok", "$krb5tgs$ is the format name", "password 7 days"):
+                self.assertEqual(red(engine(lvl), line), line, (lvl, line))
+
+    def test_battery_fixes(self):
+        """Found by a randomized accuracy battery: each of these used to leak or be hidden by mistake."""
+        pwd = "Zq8vK2mXw9Lp"
+        leaks = ["define('DB_PASSWORD', '%s');" % pwd, "$sha1$72342$k99mKEXf$ynoFIxTMlF-mrbLGnbBonujkuw4",
+                 "ENV REDIS_PASS %s" % pwd, "2026-12-06T10:11:12Z app[1]: ENV SECRET_KEY_BASE %s" % pwd,
+                 "https://x.test/cb?code=" + "a9bb3025756e7fdcf1ae59bc4e582f28" + "&state=1",
+                 "password for root is: %s" % pwd, "SMTP_PASS=gjNgiROTllm"]
+        for lvl in ss.LEVELS:
+            e = engine(lvl)
+            for line in leaks:
+                out = red(e, line)
+                self.assertNotIn(pwd, out, (lvl, line)); self.assertNotIn("a9bb3025756e", out); self.assertNotIn("gjNgiROTllm", out)
+                self.assertNotIn("k99mKEXf", out); self.assertIn("<", out, (lvl, line))
+        for lvl in ("standard", "private", "public"):
+            self.assertRegex(red(engine(lvl), "account_id = 286551525186"), r"<ACCOUNT>|<ACCOUNT-\d+>|account_id = <")
+        self.assertNotIn("286551525186", red(engine("standard"), "AWS Account: 286551525186"))
+
+    def test_battery_false_hides_are_gone(self):
+        for line in ("password: ${DB_PASSWORD}", "secret: ${DB_SECRET}", "PASSWORD=$(cat /run/secrets/pw)",
+                     "export TOKEN=$(vault read -field=token secret/x)", "token_endpoint: https://x.test/oauth/token",
+                     "ThisIsAVeryLongClassNameForTesting", "UserAuthenticationServiceFactoryBuilderImpl"):
+            for lvl in ss.LEVELS:
+                if lvl == "public" and "kubernetes" in line: continue
+                self.assertEqual(red(engine(lvl), line), line, (lvl, line))
+        u = "12eb2006-ffcd-4d79-bc87-af85aa031853"
+        for lvl in ("secrets", "standard", "private"):
+            self.assertEqual(red(engine(lvl), "Started session " + u), "Started session " + u, lvl)
+        self.assertEqual(red(engine("public"), "Started session " + u), "Started session <UUID>")
+        self.assertEqual(red(engine("public"), "kubernetes.io/service-account-token"), "kubernetes.io/service-account-token")
+        self.assertEqual(red(engine("public"), "image ghcr.io/org/app:v1.2.3"), "image ghcr.io/org/app:v1.2.3")
+
+    def test_npm_integrity_is_a_safe_hash(self):
+        line = 'integrity "sha512-' + "+g3/n8IRK8zR/sC+ixafuM149nC/HT/ukbPYafxhDKKSsKhu89XgeUJt4ZaHMN/mtV8MDKLU/4boS9+eHma0yA" + '=="'
+        for lvl in ("secrets", "standard"):
+            self.assertEqual(red(engine(lvl), line), line, lvl)
+        for lvl in ("private", "public"):
+            out = red(engine(lvl), line)
+            self.assertNotIn("n8IRK8zR", out); self.assertNotIn("mtV8MDKLU", out); self.assertIn("<REDACTED>", out)
+
+    def test_unlabelled_secret_hex_is_redacted_not_token(self):
+        out = red(engine("standard"), "random 7f3a9c1e5b2d84a06c9e1f3b5d7a9c2e4f6b8d0a")
+        self.assertEqual(out, "random <REDACTED>")
 
     def test_current_hostname_is_never_numbered(self):
         out = red(self.eng(), "labbox labbox.local LABBOX1 on labbox")
@@ -227,7 +337,7 @@ class HashCardTokenGaps(unittest.TestCase):
     def test_5_windows_hash_pair_and_labels(self):
         e = engine()
         self.assertEqual(red(e, "Administrator:500:aad3b435b51404eeaad3b435b51404ee:8846f7eaee8fb117ad06bdd830b7586c:::"),
-                         "Administrator:500:<HASH>:::")
+                         "Administrator:500:<REDACTED>:::")
         self.assertEqual(red(engine(), "NTLM: 8846f7eaee8fb117ad06bdd830b7586c"), "NTLM: <REDACTED>")
         self.assertEqual(red(engine(), "nt_hash=8846f7eaee8fb117ad06bdd830b7586c"), "nt_hash=<REDACTED>")
         self.assertEqual(red(engine(), "password_hash: 5f4dcc3b5aa765d61d8327deb882cf99"), "password_hash: <REDACTED>")
@@ -281,7 +391,7 @@ class HashCardTokenGaps(unittest.TestCase):
             e = engine(lvl)
             for h in samples:
                 out = red(e, "user:" + h + ":19000")
-                self.assertIn("<HASH>", out, (lvl, h[:12]))
+                self.assertIn("<REDACTED>", out, (lvl, h[:12]))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -371,6 +481,48 @@ class KeyBlockAndHostnameGaps(unittest.TestCase):
         self.assertEqual(red(e, "alice.example.com alice1"), "<USER>.example.com alice1")
 
 
+# ---------------------------------------------------------------------------------------------
+class HostAfterUrlCredentials(unittest.TestCase):
+    """v8.1.2: the host after user:password@ in a URL is a domain like any other (level 4).
+    It used to stay visible, because an "@" in front was always read as the middle of an email."""
+
+    def test_domain_after_credentials_hidden_at_level4(self):
+        e = engine("public")
+        for url, want in (
+            ("postgres://app:%s@db.acmecorp.io:5432/app" % PW, "postgres://<URL_CRED>@<DOMAIN>:<PORT>/app"),
+            ("https://u:%s@api.acmecorp.io/v1" % PW, "https://<URL_CRED>@<DOMAIN>/v1"),
+            ("mysql://root:%s@mydb.acmecorp.io" % PW, "mysql://<URL_CRED>@<DOMAIN>"),
+            ('DATABASE_URL="postgres://a:%s@db.acmecorp.io:5432/a?sslmode=require"' % PW,
+             'DATABASE_URL="postgres://<URL_CRED>@<DOMAIN>:<PORT>/a?sslmode=require"'),
+        ):
+            self.assertEqual(red(e, url), want)
+
+    def test_numbered_stand_ins_follow(self):
+        e = engine("public", aliases=True)
+        out = red(e, "postgres://a:%s@db.acmecorp.io/x and postgres://b:%s@db.acmecorp.io/y" % (PW, PW + "2"))
+        self.assertEqual(out, "postgres://<URL_CRED-1>@<DOMAIN-1>/x and postgres://<URL_CRED-2>@<DOMAIN-1>/y")
+
+    def test_levels_below_4_leave_the_domain_alone(self):
+        for lvl in ("secrets", "standard", "private"):
+            self.assertEqual(red(engine(lvl), "postgres://a:%s@db.acmecorp.io:5432/x" % PW),
+                             "postgres://<URL_CRED>@db.acmecorp.io:5432/x", lvl)
+
+    def test_emails_and_safe_hosts_unchanged(self):
+        e = engine("public")
+        self.assertEqual(red(e, "mail bob@acmecorp.io"), "mail <EMAIL>")
+        self.assertEqual(red(e, "ssh deploy@git.acmecorp.io"), "ssh <EMAIL>")
+        self.assertEqual(red(e, "postgres://a:%s@localhost:5432/x" % PW), "postgres://<URL_CRED>@localhost:5432/x")
+        self.assertEqual(red(e, "postgres://a:%s@db.example.com/x" % PW), "postgres://<URL_CRED>@db.example.com/x")
+        e2 = engine("public", show_domains=[b"acmecorp.io"])
+        self.assertEqual(red(e2, "postgres://a:%s@db.acmecorp.io/x" % PW), "postgres://<URL_CRED>@db.acmecorp.io/x")
+
+    def test_show_domain_list_from_files_works(self):
+        """--show-domain stores bytes; at 8.1.1 any domain at level 4 then ended as 'line withheld'."""
+        e = engine("public", show_domains=(b"acmecorp.io",))
+        self.assertEqual(red(e, "curl https://api.acmecorp.io/v1 https://other.net/x"),
+                         "curl https://api.acmecorp.io/v1 https://<DOMAIN>/x")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -400,8 +552,8 @@ class InsideARealShell(unittest.TestCase):
     def test_level1_hides_secret_and_hash_but_shows_names_and_addresses(self):
         s = self.start("1")
         self.assertEqual(s.output_of("echo password=Zq7mXr2vLk9 and 203.0.114.5"), "password=<REDACTED> and 203.0.114.5")
-        # a hash you typed is remembered as a secret, so in a live shell it may show as <REDACTED> or <HASH>
-        self.assertRegex(s.output_of("echo 'root:$6$saltsalt$%s:1'" % ("A1b2C3d4" * 10)), r"^root:<(HASH|REDACTED)>:1$")
+        # a hash you typed is remembered as a secret, so in a live shell it shows as <REDACTED>
+        self.assertRegex(s.output_of("echo 'root:$6$saltsalt$%s:1'" % ("A1b2C3d4" * 10)), r"^root:<REDACTED>:1$")
 
     def test_a_cut_short_key_does_not_hide_the_next_command(self):
         s = self.start("1")

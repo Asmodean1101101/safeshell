@@ -8,6 +8,107 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.2.0
+----------------------
+  --historyerase now overwrites the old bytes, and can be aimed
+  - Before, --historyerase truncated the file: the disk blocks that held the old text were freed but not
+    overwritten. Now each erase first overwrites the bytes it removes, twice (random bytes, then zeros), and
+    calls fsync after each pass, then cuts the file. One thread, one open file, no temp file.
+  - It overwrites exactly the bytes of the removed lines, then moves the lines you keep up. If it is killed half way,
+    the removed text is already destroyed and every kept line is still there (a partial move can leave a duplicate).
+  - Aim it: N removes the last N lines; --match TEXT removes every line containing TEXT; --file F works on
+    another history file. Only the removed lines are overwritten; the lines before them are never written. A HISTTIMEFORMAT stamp goes with its
+    command. N and --match cannot be combined.
+  - --all is replaced by --shredall (the old --all now stops with a message pointing at it). --shredall overwrites
+    and empties every history file: bash (or $HISTFILE), python, node, mysql, psql, sqlite, redis, less, and now
+    also ~/.zsh_history and fish_history.
+  - A file that is not a plain file, is a symlink, or changed size while safeshell was working is refused with
+    nothing written.
+  - Honest limits are printed after each erase: copy-on-write filesystems (btrfs, ZFS, bcachefs, nilfs2) cannot
+    be overwritten this way; an SSD may keep remapped copies; network and layered filesystems decide for
+    themselves; backups and snapshots keep the old text.
+  - --delete (the secret-pattern scan) now overwrites the lines it removes in the same way. Before, it wrote a
+    new file and renamed it over the old one, which left the old blocks, secret and all, on the disk.
+  - fish and zsh histories are handled by ENTRY: a fish "- cmd:" block with its when/paths lines, and a zsh command
+    continued with a trailing backslash, are matched and removed whole in --historyerase N, --match and --delete.
+    Before, only one line was cut, which would have corrupted the file.
+  - After each erase safeshell lists your shells that are open on a terminal (they can write the erased entries back
+    when they close) and, on an SSD, prints the fstrim command. It never runs sudo.
+  - New tests/test_erase.py (42 tests; they only touch temporary folders). Not tested: a real btrfs or SSD, and a terminal prompt (the tests pass
+    --yes or run without a terminal).
+
+WHAT CHANGED IN v8.1.3
+----------------------
+  Hashes are now part of the global <REDACTED> item
+  - Password hashes (md5/sha256/sha512-crypt, bcrypt, yescrypt, htpasswd, argon2, pbkdf2, phpass, LDAP
+    {SSHA}..., and Windows LM:NT pairs) used to come out as their own <HASH>. They now come out as <REDACTED>,
+    the same stand-in used for passwords and other labelled secrets, at every level.
+  - With --aliases on they are numbered in the same counter as every other <REDACTED>: the first hidden
+    value is <REDACTED-1>, the next different one <REDACTED-2>, and the same hash again gets the same
+    number back. There is no <HASH-1> any more.
+  - Secret hashes are hidden at every level (as before). Hashes that are probably harmless (git commit
+    ids, checksum listings, "sha256:..." image digests, container layer folders) used to stay visible at
+    every level; they are now hidden from level 3 (private) up, and still shown at levels 1 and 2.
+    Unlabelled hex that looks like a secret (levels 2 and up) is now <REDACTED> instead of <TOKEN> /
+    <LONG_STRING_REDACTED>.
+  - Variables whose name holds IMG or IMAGE (IMG_NGINX=<image id>, IMAGE_ID: <id>) are treated as holding
+    a harmless hash, like commit ids: shown at levels 1 and 2, hidden from level 3. Before, a bare 64-digit
+    id in such a variable was hidden at level 2 as if it were a secret. Image names and tags
+    (IMG_NGINX=nginx:1.27-alpine) were never touched.
+  - Checked against current security guidance (OWASP Password Storage Cheat Sheet: stolen hashes can be
+    cracked offline; pass-the-hash write-ups from CrowdStrike, Netwrix and others: an NTLM hash works as a
+    login without cracking; Docker's own docs and incident notices publish image digests openly, so
+    digests and commit ids are identifiers, not credentials). Result: level 1 stays lenient. It hides
+    only what can be cracked or replayed, and leaves harmless hashes to level 3.
+  - New credential-hash formats hidden at EVERY level (before, level 1 let them through and level 2 only
+    caught them by luck of the random-string check): NetNTLMv1/v2 captures, Kerberos roast hashes
+    ($krb5tgs$, $krb5asrep$), MySQL (*40 hex), PostgreSQL md5 and SCRAM, cached domain logons ($DCC2$),
+    Cisco type 7 (reversible), 8 and 9.
+  - md5sum and sha256sum lines are treated as checksum listings (shown at levels 1 and 2).
+  - Not changed: the older password-hash formats. Labelled hashes (ntlm=..., nt_hash=...) were
+    already <REDACTED>. Random-looking strings are still <TOKEN> / <LONG_STRING_REDACTED>.
+  Accuracy battery (about 40,000 generated lines, 4 levels, 5 seeds; secrets in 60+ formats against look-alike
+  harmless lines)
+  - Measured before the fixes: 98.7% to 100% on an easy set, 90% to 94% on a hard set. After: 99.8% to 100%
+    on every set, every level, fresh seeds. Gaps it found and this version closes:
+  - Hidden at every level, used to leak: PHP/WordPress define('DB_PASSWORD', '...'); sha1crypt ($sha1$...);
+    Dockerfile "ENV REDIS_PASS value" / "ARG TOKEN value" (also inside a log prefix); the OAuth "?code=..."
+    URL parameter; the sentence "password for root is: ...". "pass=gjNgiROTllm" (mixed case inside one word)
+    is now hidden.
+  - Level 2 and up: "account_id = 123456789012" and "AWS Account: ..." now hide the account id (before only
+    arn:... did). npm/SRI "integrity sha512-..." strings were hidden in pieces; now whole, from level 3.
+  - Hidden by mistake, now left alone: "password: ${VAR}", "TOKEN=$(cmd)" (references, like $VAR already was);
+    "token_endpoint: https://..." (endpoint is a descriptor); long CamelCase class names made of short words;
+    ghcr.io, gcr.io, quay.io, k8s.io, kubernetes.io, hashicorp.com at level 4; a plain UUID at levels 2 and 3
+    (the README always said UUIDs are level 4; the random-string check was hiding them as
+    <LONG_STRING_REDACTED> first).
+  Tests
+  - Three new tests hold each of the fixes above.
+  - Existing hash tests now expect <REDACTED>; one new test checks that hashes and passwords share one
+    counter (<REDACTED-1>, <REDACTED-2>, the repeat gets <REDACTED-1> again).
+
+WHAT CHANGED IN v8.1.2
+----------------------
+  Fixes (level 4)
+  - The server name in a URL with a login was left visible. `postgres://app:pw@db.acme.io:5432/app` came out
+    as `postgres://<URL_CRED>@db.acme.io:5432/app`: the password was hidden but the name and port were not.
+    Cause: the domain rule skips a name that has an "@" in front of it (so an email's domain is left to the
+    email rule), and the "@" that ends a URL login looked the same. The rule now treats an "@" right after a
+    hidden URL login (`<URL_CRED>@` or `<URL_CRED-1>@`) as the end of the login. Result at level 4:
+    `postgres://<URL_CRED>@<DOMAIN>:<PORT>/app`. It applies to every scheme with a login (postgres, mysql,
+    redis, amqp, https...). Levels 1 to 3 are unchanged (they never hid domains). Emails (bob@acme.io,
+    deploy@git.acme.io), localhost, 127.0.0.1, example.com and your `--show-domain` names behave as before.
+  - `safeshell --show-domain NAME` broke level 4: the saved names are read as bytes and were compared with
+    text, which raised an error, so EVERY line containing a domain printed as [safeshell: line withheld]
+    once any name was saved. It failed closed (nothing leaked), but the feature could not be used. Found while
+    testing the fix above; present in 8.1.1 and earlier. The saved names are now converted to text first.
+  Tests
+  - Five new tests in tests/test_gaps.py (HostAfterUrlCredentials): hiding after a login, numbered
+    stand-ins, levels 1 to 3 unchanged, emails and safe hosts unchanged, and a saved show-domain list.
+  Not changed, and still true
+  - A bracketed IPv6 server in a URL keeps its port at level 4 ([<IPV6>]:5432).
+  - The other limits in SECURITY.md are unchanged.
+
 WHAT CHANGED IN v8.1.1
 ----------------------
   Memory

@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.1.1 - AUTO-REDACTING TERMINAL WRAPPER
+  SAFESHELL v8.2.0 - AUTO-REDACTING TERMINAL WRAPPER
   Beginner README
 ================================================================================
 
@@ -48,7 +48,9 @@ COMMAND LIST
     safeshell --history [on|off]  Turn history on or off in safeshell
     safeshell --delete            Find secret-looking lines in history, ask,
                                   then remove them (add --dry-run to just look)
-    safeshell --historyerase [N]  Erase ALL history, or only the last N lines
+    safeshell --historyerase [N]  Overwrite, then delete: your whole bash history,
+                                  or only the last N lines (--match TEXT: lines with TEXT)
+    safeshell --historyerase --shredall   Do it to every history file (bash, zsh, fish, python, ...)
 
   Terminal
     safeshell --scroll [N]        Raise how far back you can scroll to N lines
@@ -77,11 +79,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.1.1.txt. It is this README and
+The easy way is the single file, safeshell-8.1.2.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.1.1.txt
-    sh safeshell-8.1.1.txt
+    less safeshell-8.1.2.txt
+    sh safeshell-8.1.2.txt
 
 Or, from a download of the whole repo:
 
@@ -94,7 +96,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.1.1.txt
+    sha256sum safeshell-8.1.2.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -113,7 +115,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.1.1" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.1.2" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -131,19 +133,22 @@ answer. Change it any time with `safeshell --setup` or `safeshell --level 3`,
 and see it with `safeshell --status`. Your hostname is hidden at every level.
 Each level hides everything the one below it hides, and a bit more.
 
-  1  SECRETS   Passwords, password hashes, API keys, tokens, card numbers,
-               private keys, and your hostname. Nothing else: your own names
-               (known_values) stay visible at this level.
+  1  SECRETS   Passwords, password hashes (anything that can be cracked or
+               replayed to log in), API keys, tokens, card numbers, private
+               keys, and your hostname. Nothing else: your own names
+               (known_values) and harmless hashes (commit ids, checksums,
+               image digests) stay visible. This is the lenient level.
                For private notes or a teammate you trust.
   2  STANDARD  Secrets, plus your own names (known_values), IP addresses,
                MAC addresses, emails and cloud account ids. (the default)
                For screen shares, tickets and AI chats.
   3  PRIVATE   Standard, plus your username, home-folder names, internal host
-               names (.local, .internal, .lan, .corp) and the words you
-               searched for in a URL (?q=...).
+               names (.local, .internal, .lan, .corp), the words you
+               searched for in a URL (?q=...), and hashes that are probably
+               harmless (git commit ids, checksums, image digests).
                For recordings and posts you will share.
   4  PUBLIC    Private, plus domain names, ports on remote hosts and UUIDs.
-               localhost:3000, version numbers, file names, commit ids and
+               localhost:3000, version numbers, file names and
                well-known sites stay readable, so it is still good for
                teaching. Your own safe domains go in
                ~/.config/safeshell/show_domains, one per line.
@@ -181,9 +186,13 @@ Hidden text is swapped for a placeholder:
                           (see "HIDING PORTS TOO")
   <REDACTED>              the value after a secret-looking label, such as
                           API_KEY=..., password=..., Authorization: ...
-                          (the label stays, so output is still readable)
+                          (the label stays, so output is still readable).
+                          Also every password or login hash ($6$..., $2b$...,
+                          yescrypt, htpasswd, LDAP, Windows LM:NT and NetNTLM,
+                          Kerberos, MySQL, PostgreSQL, Cisco) at every level, and
+                          every other hash too: a hash that is probably
+                          harmless (commit id, checksum) only from level 3
   <KEY> <JWT> <SSH_KEY>   known key formats, login tokens, private keys
-  <HASH>                  password hashes ($6$..., $2b$..., yescrypt, htpasswd)
   <URL_CRED>  <CC>        user:password inside a URL, card numbers
   <TOKEN>  <LONG_STRING_REDACTED>
                           random-looking strings it cannot name
@@ -192,7 +201,7 @@ With `safeshell --aliases on` EVERY kind of hidden thing is numbered, one counte
 per kind, and the same hidden value always gets the same number:
 
   <IP-1> <IP-2> <MAC-1> <EMAIL-1> <DOMAIN-1> <PORT-1> <UUID-1> <USER-1>
-  <KNOWN-1> <REDACTED-1> <KEY-1> <JWT-1> <HASH-1> <CC-1> <URL_CRED-1> <SSH_KEY-1>
+  <KNOWN-1> <REDACTED-1> <KEY-1> <JWT-1> <CC-1> <URL_CRED-1> <SSH_KEY-1>
   <TOKEN-1> <LONG_STRING_REDACTED-1> <INTERNAL_HOST-1> <QUERY-1>
 
 Viewers can follow "this talks to that", "the same password was used twice" or
@@ -361,11 +370,15 @@ Your shell remembers every command you type in a plain-text history file. So
                                    show them (hidden), ask, then delete them.
                                    Add --dry-run to look without deleting.
 
-    safeshell --historyerase       Erase your history completely (you type
-                                   yes). Add a number to erase only the last
-                                   few lines:  safeshell --historyerase 5
-                                   Add --all to also clear python, mysql,
-                                   psql, node, sqlite, redis and less history.
+    safeshell --historyerase       Overwrite, then empty, your bash history (you
+                                   type yes). Aim it instead:
+                                     safeshell --historyerase 5          last 5 lines
+                                     safeshell --historyerase --match TEXT   every line holding TEXT
+                                     safeshell --historyerase --file F   another history file
+    safeshell --historyerase --shredall
+                                   Every history file at once: bash (or $HISTFILE),
+                                   zsh, fish, python, node, mysql, psql, sqlite,
+                                   redis and less. (Replaces --all.)
 
 Good to know:
 
@@ -375,8 +388,24 @@ Good to know:
     line, which is why it shows you the list first.
   - Other open terminals keep their own copy of history and can write deleted
     lines back when they close.
-  - --historyerase empties the file but does not overwrite the old data on your
-    disk, so it is not forensic-grade.
+  - --historyerase overwrites the old bytes in place (random bytes, then zeros,
+    each pushed to the disk) before it cuts the file, on one core, with no
+    temp file. For N or --match only the bytes of the removed lines are
+    overwritten; the lines you keep are moved up afterwards, so a kill half way
+    cannot lose them. This is best effort:
+    on copy-on-write filesystems (btrfs, ZFS) the old blocks cannot be
+    reached, an SSD may keep remapped copies, and backups or snapshots taken
+    earlier still hold the old text. safeshell tells you which of these
+    applies. If a secret was in the history, rotate it.
+  - --delete (the secret-pattern scan) overwrites the lines it removes in the
+    same way.
+  - fish and zsh entries that span several lines (fish "- cmd:" blocks, zsh
+    commands continued with a backslash) are removed whole, never cut in half.
+  - Your open shells hold history in memory and can write erased entries back
+    when they close. After each erase safeshell lists the shells of yours that
+    are open on a terminal, so you know where to run  history -c; history -r
+  - On an SSD it prints the command (sudo fstrim -v <mount point>) that lets
+    the drive clean freed cells sooner. It never runs sudo itself.
   - The best fix is not to type secrets at all. Use `secret`.
 
 
@@ -486,6 +515,10 @@ WHAT'S NEW
 
 One line per version. The full record is in CHANGELOG.md.
 
+  v8.1.2 Level 4 now hides the server name in a URL with a login (postgres://user:pass@db.example.io:5432
+         becomes <URL_CRED>@<DOMAIN>:<PORT>); before, only the password was hidden and the name stayed
+         visible. Fixed: after `--show-domain NAME`, every line with a domain showed as
+         [safeshell: line withheld] at level 4. Nothing else changes.
   v8.1.1 The table behind numbered stand-ins (<IP-1>...) now keeps only keyed digests, not the real
          values. No core dump and not dumpable while running (Linux), so other programs of your user can no
          longer read the filter's memory. Root can; the shell underneath is not covered. Details and the

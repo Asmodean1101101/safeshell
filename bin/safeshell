@@ -13,6 +13,7 @@ miss things, and you are still the last line of defense. Read docs/THREAT_MODEL.
 One file, standard library only, Python 3.6 or newer. Run `safeshell --help`.
 """
 import base64
+import errno
 import fcntl
 import glob
 import hashlib
@@ -22,6 +23,7 @@ import re
 import select
 import shutil
 import signal
+import stat
 import string
 import struct
 import sys
@@ -35,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.1.1"
+VERSION = "8.2.0"
 
 # =============================================================================
 # Levels
@@ -296,7 +298,7 @@ hidden redacted masked set unknown n/a na default auto any todo tbd incorrect in
 successful denied accepted expired valid prompt confirm changed unchanged updated stored saved found value string
 authentication authenticated authorized unauthorized forbidden mismatch matched""".split())
 _SCHEMES = frozenset(("basic", "bearer", "digest", "negotiate", "ntlm", "token", "apikey", "aws4-hmac-sha256"))
-_DESCRIPTOR = frozenset("name policy type file path count length expiry expires ttl enabled version store manager ref url uri field label prompt strength rotation age min max required status mode provider source format algorithm lifetime hint".split())
+_DESCRIPTOR = frozenset("name policy type file path count length expiry expires ttl enabled version store manager ref url uri endpoint field label prompt strength rotation age min max required status mode provider source format algorithm lifetime hint".split())
 _CODEISH = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\(?\)?$")
 _VAL_FIRST = re.compile(rb"""^[^\s"';&,]+""")
 
@@ -322,6 +324,8 @@ def _hide_value(strength, val):
         return False
     if not v or low in _BENIGN_VALUES or set(v) <= set("*xX#.-_\u2022"):
         return False
+    if re.match(r"\$(?:\{|\(|[A-Za-z_]\w*$)", v):
+        return False                    # ${DB_PASSWORD}, $(cat /run/secrets/pw), $PASSWORD: a reference, not the secret
     words = val.split()
     if len(words) >= 3 and all(re.fullmatch(rb"[A-Za-z][A-Za-z'.,:;!?-]*", w) for w in words[:6]) \
             and words[0][:1].isupper() and not any(w[:1].isupper() for w in words[1:3]):
@@ -336,6 +340,8 @@ def _hide_value(strength, val):
         return False
     has_digit = any(ch.isdigit() for ch in v)
     has_sym = any(not ch.isalnum() for ch in v)
+    if v.isalpha() and len(v) >= 8 and any(c.isupper() for c in v[1:]) and any(c.islower() for c in v) and not _camelish(v):
+        return True                      # pass=gjNgiROTllm: mixed case inside a word is not a word
     return has_digit or has_sym or len(v) >= 12
 
 
@@ -395,19 +401,33 @@ _vendor(rb"\bATBB[A-Za-z0-9_=.\-]{30,}")                                        
 _vendor(rb"\bsl\.[A-Za-z0-9_\-]{130,}")                                                # Dropbox
 _vendor(rb"\bglc_[A-Za-z0-9+/=]{30,}")                                                  # Grafana Cloud
 _vendor(rb"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b")                                         # Telegram bot token
-_vendor(rb"(?i)(?<=[?&;]sig=)[A-Za-z0-9%+/=_\-]{20,}", b"<KEY>")                          # Azure SAS signature
+_vendor(rb"(?i)(?<=[?&;]sig=)[A-Za-z0-9%+/=_\-]{20,}", b"<KEY>")
+_vendor(rb"(?i)(?<=[?&;]code=)[A-Za-z0-9%+/=_.~\-]{20,}", b"<KEY>")                              # OAuth authorization code                          # Azure SAS signature
 # Windows LM:NT hash pair (pwdump / secretsdump: user:rid:LM:NT:::)
-_vendor(rb"(?<![0-9A-Za-z])[0-9a-fA-F]{32}:[0-9a-fA-F]{32}(?![0-9A-Za-z])", b"<HASH>")
+_vendor(rb"(?<![0-9A-Za-z])[0-9a-fA-F]{32}:[0-9a-fA-F]{32}(?![0-9A-Za-z])", b"<REDACTED>")
 # password hashes (shadow files, htpasswd, LDAP, Django, WordPress): all levels
 _B64 = rb"[./A-Za-z0-9]"
-_vendor(rb"(?<![\w$])\$[156]\$(?:rounds=\d+\$)?" + _B64 + rb"{1,16}\$" + _B64 + rb"{22,}", b"<HASH>")        # md5/sha256/sha512-crypt
-_vendor(rb"(?<![\w$])\$2[abxy]?\$\d{2}\$" + _B64 + rb"{53}", b"<HASH>")                                    # bcrypt
-_vendor(rb"(?<![\w$])\$y\$[./A-Za-z0-9]+\$" + _B64 + rb"+\$" + _B64 + rb"{20,}", b"<HASH>")                 # yescrypt
-_vendor(rb"(?<![\w$])\$apr1\$" + _B64 + rb"{1,8}\$" + _B64 + rb"{22}", b"<HASH>")                           # htpasswd
-_vendor(rb"(?<![\w$])\$argon2(?:id|i|d)\$[^\s:\"']{20,}", b"<HASH>")
-_vendor(rb"(?<![\w$])(?:\$pbkdf2[-a-z0-9]*|pbkdf2_sha\d+)\$\d+\$[./A-Za-z0-9+=]+\$[./A-Za-z0-9+=]+", b"<HASH>")   # passlib / Django
-_vendor(rb"(?<![\w$])\$[PH]\$" + _B64 + rb"{30,}", b"<HASH>")                                              # phpass (WordPress)
-_vendor(rb"\{(?:SSHA512|SSHA|SHA512|SHA256|SHA|CRYPT|MD5)\}[A-Za-z0-9+/=]{20,}", b"<HASH>")                 # LDAP
+_vendor(rb"(?<![\w$])\$[156]\$(?:rounds=\d+\$)?" + _B64 + rb"{1,16}\$" + _B64 + rb"{22,}", b"<REDACTED>")        # md5/sha256/sha512-crypt
+_vendor(rb"(?<![\w$])\$2[abxy]?\$\d{2}\$" + _B64 + rb"{53}", b"<REDACTED>")                                    # bcrypt
+_vendor(rb"(?<![\w$])\$y\$[./A-Za-z0-9]+\$" + _B64 + rb"+\$" + _B64 + rb"{20,}", b"<REDACTED>")                 # yescrypt
+_vendor(rb"(?<![\w$])\$apr1\$" + _B64 + rb"{1,8}\$" + _B64 + rb"{22}", b"<REDACTED>")                           # htpasswd
+_vendor(rb"(?<![\w$])\$argon2(?:id|i|d)\$[^\s:\"']{20,}", b"<REDACTED>")
+_vendor(rb"(?<![\w$])(?:\$pbkdf2[-a-z0-9]*|pbkdf2_sha\d+)\$\d+\$[./A-Za-z0-9+=]+\$[./A-Za-z0-9+=]+", b"<REDACTED>")   # passlib / Django
+_vendor(rb"(?<![\w$])\$[PH]\$" + _B64 + rb"{30,}", b"<REDACTED>")                                              # phpass (WordPress)
+_vendor(rb"\{(?:SSHA512|SSHA|SHA512|SHA256|SHA|CRYPT|MD5)\}[A-Za-z0-9+/=]{20,}", b"<REDACTED>")                 # LDAP
+# more crackable or replayable credential hashes: all levels
+_HX = rb"[0-9a-fA-F]"
+_vendor(rb"\$krb5(?:tgs|asrep|pa)\$[^\s\"']{20,}", b"<REDACTED>")                                              # Kerberos (kerberoast, AS-REP)
+_vendor(rb"(?<=[\w$]::)[\w.\-]*:" + _HX + rb"{16}:" + _HX + rb"{32}:" + _HX + rb"{32,}", b"<REDACTED>")   # NetNTLMv2 capture
+_vendor(rb"(?<=[\w$]::)[\w.\-]*:" + _HX + rb"{48}:" + _HX + rb"{48}:" + _HX + rb"{16}", b"<REDACTED>")     # NetNTLMv1 capture
+_vendor(rb"(?<![0-9A-Za-z*])\*" + _HX + rb"{40}(?![0-9A-Za-z])", b"<REDACTED>")                                # MySQL mysql_native_password
+_vendor(rb"(?<![0-9A-Za-z])md5[0-9a-f]{32}(?![0-9A-Za-z])", b"<REDACTED>")                                  # PostgreSQL md5 role password
+_vendor(rb"SCRAM-SHA-256\$\d+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+", b"<REDACTED>")              # PostgreSQL SCRAM
+_vendor(rb"\$DCC2?\$(?:\d+#)?[^#\s]+#" + _HX + rb"{32}", b"<REDACTED>")                                      # Windows cached domain logon
+for _lab in (b"password", b"secret", b"key", b"key-string"):                                                # Cisco type 7 (reversible)
+    _vendor(rb"(?i)(?<=" + _lab + rb" 7 )[0-9A-F]{4,}(?![0-9A-Za-z])", b"<REDACTED>")
+_vendor(rb"(?<![\w$])\$sha1\$\d+\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9_\-]{20,}", b"<REDACTED>")                 # sha1crypt
+_vendor(rb"(?<![\w$])\$[89]\$[./A-Za-z0-9]{14}\$[./A-Za-z0-9]{43}(?![\w$])", b"<REDACTED>")                # Cisco type 8 / 9
 _vendor(rb"\bglsa_[A-Za-z0-9]{20,}_[0-9a-f]{8}\b")                                     # Grafana
 _vendor(rb"\bkey-[0-9a-f]{32}\b")                                                      # Mailgun
 _vendor(rb"\b[0-9]{8,10}:[A-Za-z0-9_\-]{35}\b")                                        # Telegram bot
@@ -458,7 +478,10 @@ _cmd("pgpass", rb"^(?:(?=[A-Za-z0-9_.\-]{0,253}[A-Za-z.])[A-Za-z0-9_.\-]{1,253}|
 # multi-word labels in other languages (single-word ones such as Passwort: are handled as labels)
 _cmd("intl-label", rb"(?i)\b(?:mot de passe|palavra[- ]passe|contrase[\xc3][\xb1]a|nouveau mot de passe)[ \t]*[:=][ \t]*" + _NOVAR + rb"([^\s][^\n]*?)[ \t]*$", 1)
 _cmd("prose-key", rb"\b(?:api[ _-]?key|access[ _-]?(?:key|token)|private[ _-]?key|auth(?:entication)?[ _-]?token|secret[ _-]?key)\s+(?:is|was|=)\s+(?!not\b|missing\b|required\b|invalid\b)([A-Za-z0-9_\-+/=.]{8,})", 1, re.I)
+_cmd("prose-for", rb"(?i)\b(?:password|passphrase|passcode|secret|token)\s+for\s+[\w.@\-]+\s+(?:is|was)\s*:?\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b|empty\b)([^\s,;]+)", 1)
 _cmd("prose", rb"\b(?:password|passphrase|passcode|secret|token)\s+(?:is|was)\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b)([^\s,;.]+)", 1, re.I)
+_cmd("php-define", rb"""(?i)\bdefine\s*\(\s*['"][A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|SALT|API_?KEY|AUTH_?KEY)[A-Z0-9_]*['"]\s*,\s*['"]([^'"\n]{4,})['"]""", 1)
+_cmd("dockerfile-env", rb"(?i)(?<![\w$-])(?-i:ENV|ARG)[ \t]+[A-Z0-9_]*(?:PASS(?:WORD|WD)?|SECRET|TOKEN|API_?KEY|KEY_?BASE|PRIVATE_?KEY|CREDENTIAL)[A-Z0-9_]*[ \t]+" + _NOVAR + rb"([^\s=][^\n]*?)[ \t]*$", 1)
 CMD_RULES = _CMD
 
 # ---- network identity (standard and up) ---------------------------------------
@@ -478,6 +501,7 @@ CLOUD_RX = [          # (pattern, placeholder kind, group to hide: 0 = the whole
     (re.compile(rb"\bip-\d{1,3}(?:-\d{1,3}){3}\b"), b"HOST", 0),
     (re.compile(rb"\bi-(?:[0-9a-f]{17}|[0-9a-f]{8})\b"), b"ID", 0),
     (re.compile(rb"(arn:aws[a-z\-]{0,10}:[a-z0-9\-]{0,40}:[a-z0-9\-]{0,40}:)(\d{12})(?=:)"), b"ACCOUNT", 2),
+    (re.compile(rb"(?i)(\b(?:aws[ _-]?)?account(?:[ _-]?(?:id|number))?[ \t]*[:=][ \t]*[\"']?)(\d{12})(?!\d)"), b"ACCOUNT", 2),
 ]
 _NOT_CARD = re.compile(rb"(?i)\b(?:id|ids|order|ref|reference|invoice|serial|tracking|ticket|txn|transaction|isbn|imei|phone|tel|sku|timestamp|ts|epoch|size|bytes|inode|pid|nonce|seq|offset)\W*[:=#]?\s*$")
 _CARD_LINE = re.compile(rb"(?i)\b(?:card|cvv2?|cvc2?|expir\w*|exp_?(?:month|year|date)|cardholder|card_?holder|visa|master\s?card|amex|pan)\b")
@@ -527,14 +551,16 @@ PUBLIC_DOMAINS = (
     "npmjs.com", "npmjs.org", "nodejs.org", "ubuntu.com", "canonical.com", "debian.org", "kali.org", "archlinux.org",
     "fedoraproject.org", "redhat.com", "centos.org", "rockylinux.org", "almalinux.org", "opensuse.org", "suse.com",
     "alpinelinux.org", "docker.com", "docker.io", "microsoft.com", "kernel.org", "mozilla.org", "gnu.org",
-    "apache.org", "wikipedia.org", "stackoverflow.com", "readthedocs.io", "rust-lang.org", "crates.io",
+    "apache.org", "ghcr.io", "gcr.io", "quay.io", "k8s.io", "kubernetes.io", "hashicorp.com", "wikipedia.org", "stackoverflow.com", "readthedocs.io", "rust-lang.org", "crates.io",
     "golang.org", "go.dev", "w3.org", "cloudflare.com", "example.com", "example.org", "example.net")
 _AMBIGUOUS_TLDS = frozenset("""pl it cc rs run name link page one pro site group work life today tools team zone space live fun
 network systems services solutions center company world design studio press media host website digital email agency
 support social security software wiki cat tel jobs travel museum coop aero asia mobi info biz club store shop blog
 online tech cloud press page""".split())
 _CODE_FIRST = frozenset("self this cls obj os sys np pd console window document math json re string args kwargs config conf settings data result res req err ctx app request response user".split())
-_DOTTED_RX = re.compile(rb"(?<![A-Za-z0-9\-.@])(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9\-])")
+# An "@" in front means an email's domain (the email rule handles that), except right after a hidden URL
+# credential (postgres://<URL_CRED>@db.example.io): that "@" is the end of the credentials, so the host is a domain.
+_DOTTED_RX = re.compile(rb"(?<![A-Za-z0-9\-.])(?:(?<!@)|(?<=>@))(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9\-])")
 # Ports (only when `--ports on`). A bare number is never a port; these are the places a port lives.
 _PORT_NOT_HOSTS = frozenset(b"line lines col column row pid tid uid gid id size offset count total time ts error code status at in port "
                             b"version rev v len length index idx step try attempt retry exit rc".split())
@@ -556,16 +582,31 @@ _BUILTIN_SKIP = [
     re.compile(rb"^\d{4}-\d{2}-\d{2}"), re.compile(rb"^\d{8}[T_\-]?\d{4,6}Z?$"), re.compile(rb"^\d+$"),
     re.compile(rb"^[A-Za-z0-9\-_]*\d+\.\d+\.\d+"),
     re.compile(rb"^\d{6,}[+.\-~]"),
+    re.compile(rb"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),   # a UUID: level 4 hides these as <UUID>
+    re.compile(rb"^sha(?:1|256|384|512)-[A-Za-z0-9+/]{27,}={0,2}$"),                                   # npm / SRI integrity: a harmless hash (level 3 up)
     # Kubernetes pod names: name-<hash>-<5 chars> in Kubernetes' own alphabet
     re.compile(rb"^(?:[a-z][a-z0-9]*-)+[bcdfghjklmnpqrstvwxz2456789]{8,10}-[bcdfghjklmnpqrstvwxz2456789]{5}$"),
 ]
 _ROOT_PATH_RX = re.compile(rb"^/(?:home|usr|var|etc|opt|tmp|mnt|srv|root|proc|sys|dev|run|boot|lib|lib64|bin|sbin|media|snap|nix)/[A-Za-z0-9._\-/]*$")
-_HEX_BEFORE = re.compile(rb"(?i)(?:sha\d{1,3}|md5|blake2\w*|digest|commit|tree|parent|merge|checksum|hash|image\s?id|container\s?id|fingerprint|revision)\s*[:=@]?\s*\(?$")
+_HEX_BEFORE = re.compile(rb"(?i)(?:sha\d{1,3}(?:sum)?|md5(?:sum)?|blake2\w*|digest|commit|tree|parent|merge|checksum|hash|image\s?id|container\s?id|fingerprint|revision|[\w.\-]*(?:img|image)[\w.\-]*)\s*[:=@]?\s*[\"']?\(?$")
 _HEX_PATHDIR = re.compile(rb"/(?:overlay2|containers|image|volumes|\.git|objects|buildkit|snapshots|by-id|by-uuid|by-path)/[^\s]*$")
 _HEX_LISTING = re.compile(rb"^\s*[0-9a-fA-F]{32,128}\s+[* ]?\S")
 _PUBKEY_BEFORE = re.compile(rb"(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com)\s+$|(?:SHA256|MD5):$")
 _CAMEL_RX = re.compile(r"(?:[A-Z][a-z]{2,}|[a-z]{3,}|[0-9]{1,4}){3,}")
 _HEXCHARS = frozenset("0123456789abcdefABCDEF")
+_SRI_RX = re.compile(rb"(?<![A-Za-z0-9+/])sha(?:256|384|512)-[A-Za-z0-9+/]{43,}={0,2}")
+
+
+def _camelish(t):
+    """ThisIsAVeryLongClassName: capitalised words, some of them short. A random string splits into
+    many one- or two-letter pieces instead."""
+    if _CAMEL_RX.fullmatch(t):
+        return True
+    toks = re.findall(r"[A-Z][a-z]+|[a-z]+|[A-Z](?![a-z])|[0-9]+", t)
+    if "".join(toks) != t:
+        return False
+    big = [x for x in toks if x.isalpha() and len(x) >= 3]
+    return len(big) >= 4 and len(big) * 3 >= len(toks) * 2
 
 
 def _entropy(s):
@@ -937,6 +978,8 @@ class Engine(object):
             body = self._public(body)
         if self.ports and not prompt:
             body = self._ports(body)
+        if self.rank >= 3 and not prompt:
+            body = self._subk("tokens", _SRI_RX, b"REDACTED", body)       # harmless hash: hidden from level 3
         if not prompt:
             body = self._generic(body)
         return body
@@ -1156,7 +1199,9 @@ class Engine(object):
 
     # public: domains, ports, UUIDs ------------------------------------------------------------
     def _public(self, body):
-        show = PUBLIC_DOMAINS + self.show_domains
+        # the user's own list comes from files, as bytes; the comparison below is on text
+        show = PUBLIC_DOMAINS + tuple(d.decode("ascii", "ignore").lower() if isinstance(d, bytes) else d.lower()
+                                      for d in self.show_domains)
 
         def dom(m):
             t = m.group(0)
@@ -1241,6 +1286,8 @@ class Engine(object):
             return None
         if not self._piece_secret(txt, body, start):
             return None
+        if _kind(txt) == "hex":                      # a hash of any kind is the global <REDACTED>
+            return self._ph(b"REDACTED", core, None)
         return self._ph(b"TOKEN" if len(core) < 32 else b"LONG_STRING_REDACTED", core, None)
 
     def _piece_secret(self, txt, body=None, start=0):
@@ -1253,15 +1300,15 @@ class Engine(object):
             if g["hex"] is None or n < g["hex"]:
                 return False
             if body is not None and self._hex_benign(body, start):
-                return False
+                return self.rank >= 3        # a hash that is probably safe (commit id, checksum): level 3 and up
             return True
         if kind == "alpha":
-            if n < g["alpha"] or _CAMEL_RX.fullmatch(txt):
+            if n < g["alpha"] or _camelish(txt):
                 return False
             return _randomness(txt) >= g["alpha_score"]
         if n < g["mixed"]:
             return False
-        if _CAMEL_RX.fullmatch(txt.strip("+_-")):
+        if _camelish(txt.strip("+_-")):
             return False
         return _randomness(txt) >= g["mixed_score"]
 
@@ -1292,8 +1339,9 @@ class Engine(object):
         for p in pieces:
             s = p.decode("ascii", "ignore")
             if len(p) >= 16 and not _wordy(s) and not any(rx.search(p) for rx in _BUILTIN_SKIP) \
-                    and not (sys_path and re.fullmatch(r"[0-9a-f]+", s)) and self._piece_secret(s):
-                res.append(self._ph(b"TOKEN" if len(p) < 32 else b"LONG_STRING_REDACTED", p, None))
+                    and not (sys_path and self.rank < 3 and re.fullmatch(r"[0-9a-f]+", s)) and self._piece_secret(s):
+                res.append(self._ph(b"REDACTED", p, None) if _kind(s) == "hex"
+                           else self._ph(b"TOKEN" if len(p) < 32 else b"LONG_STRING_REDACTED", p, None))
                 hit = True
             else:
                 res.append(p)
@@ -2117,16 +2165,17 @@ def cmd_delete(args):
             sys.stderr.write("safeshell: cannot read %s: %s\n" % (given, e.strerror)); failed = True
             continue
         lines = data.split(b"\n")
+        kind = _hist_kind(path, lines)
         drop, hits = set(), []
-        for i, ln in enumerate(lines):
-            if TS_RE.match(ln):
-                continue
-            hit, red = _history_hit(ln, strict)
-            if hit:
-                drop.add(i)
-                if i and TS_RE.match(lines[i - 1]):
-                    drop.add(i - 1)
-                hits.append((i + 1, red))
+        for rec in _records(lines, kind):          # an entry goes whole: fish and zsh entries span several lines
+            for i in rec:
+                if TS_RE.match(lines[i]):
+                    continue
+                hit, red = _history_hit(lines[i], strict)
+                if hit:
+                    drop.update(rec)
+                    hits.append((i + 1, red))
+                    break
         if not hits:
             w("%s: no secret-looking lines found (%d lines checked).\n" % (given, len(lines)))
             continue
@@ -2143,28 +2192,19 @@ def cmd_delete(args):
                 continue
             if _ask("Delete these %d line(s) from %s? [y/N]: " % (len(hits), given), "n").lower() not in ("y", "yes"):
                 w("Left unchanged.\n"); continue
-        kept = [l for i, l in enumerate(lines) if i not in drop]
-        tmp = path + ".safeshell.tmp"
         try:
-            mode = os.stat(path).st_mode & 0o777
-            try:
-                os.unlink(tmp)
-            except FileNotFoundError:
-                pass
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(b"\n".join(kept))
-            os.chmod(tmp, mode)
-            os.replace(tmp, path)
+            offset, tail, spans = _plan(lines, drop, len(data))
+            _scrub_replace(path, offset, len(data), tail, spans)      # overwrite the removed bytes, keep the rest
         except OSError as e:
-            sys.stderr.write("safeshell: could not rewrite %s: %s\n" % (given, e.strerror)); failed = True
+            sys.stderr.write("safeshell: could not overwrite %s: %s\n" % (given, e.strerror)); failed = True
             continue
         removed += len(hits)
-        w("Deleted %d line(s) from %s.\n" % (len(hits), given))
+        w("Overwrote and deleted %d entr%s from %s.\n" % (len(hits), "y" if len(hits) == 1 else "ies", given))
     if removed:
-        w("Other open terminals keep their own copy of history in memory and can write the old\n"
-          "lines back when they close. In each one run:  history -c; history -r\n"
-          "The scan is pattern-based: a short unlabeled password (hunter2) is not recognised.\n")
+        for note in _scrub_notes([os.path.realpath(os.path.expanduser(g)) for g in files if os.path.isfile(os.path.expanduser(g))]):
+            w("Note: %s\n" % note)
+        _tell_open_shells(w)
+        w("The scan is pattern-based: a short unlabeled password (hunter2) is not recognised.\n")
     sys.exit(1 if failed else 0)
 
 # ---------- scrollback: set the terminal's limit, or print how ----------
@@ -2417,10 +2457,10 @@ def cmd_scroll(args):
         w("  " + l + "\n")
     sys.exit(1 if term in AUTO else 0)
 
-# ---------- erase history completely ----------
+# ---------- erase history: overwrite the old bytes, then delete ----------
 OTHER_HISTORY = ("~/.python_history", "~/.node_repl_history", "~/.mysql_history", "~/.psql_history",
-
-                 "~/.sqlite_history", "~/.rediscli_history", "~/.lesshst")
+                 "~/.sqlite_history", "~/.rediscli_history", "~/.lesshst",
+                 "~/.zsh_history", "~/.local/share/fish/fish_history")
 
 def _rewrite(path, kept):
     mode = os.stat(path).st_mode & 0o777
@@ -2435,10 +2475,208 @@ def _rewrite(path, kept):
     os.chmod(tmp, mode)
     os.replace(tmp, path)
 
-def _erase_last(n, yes):
-    # Same exit codes as --historyerase: 0 done (or nothing to do), 10 you said no, 1 failed.
-    given = (os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
-             or os.path.expanduser("~/.bash_history"))
+# --shredall empties your bash history (or $HISTFILE) plus every file in OTHER_HISTORY.
+SCRUB_CHUNK = 1 << 20          # 1 MiB per write: one thread, one open file, nothing held in memory but one chunk
+COW_FS = ("btrfs", "zfs", "bcachefs", "nilfs2")     # copy-on-write: a write goes to NEW blocks, the old ones stay
+REMOTE_FS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ecryptfs", "fuse")
+
+
+def _fs_type(path):
+    # Filesystem type of the mount that holds `path`, from /proc/self/mountinfo ("" if unknown).
+    return _mount_of(path)[1]
+
+
+def _mount_of(path):
+    # (mount point, filesystem type) of the mount that holds `path`; ("", "") if unknown.
+    real, best, kind = os.path.realpath(path), "", ""
+    try:
+        with open("/proc/self/mountinfo") as f:
+            for ln in f:
+                left, _, right = ln.partition(" - ")
+                p = left.split()
+                if len(p) < 5 or not right.strip():
+                    continue
+                mp = p[4].replace("\\040", " ")
+                if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) >= len(best):
+                    best, kind = mp, right.split()[0]
+    except OSError:
+        return "", ""
+    return best, kind
+
+
+def _is_ssd(path):
+    # True / False from the kernel's "rotational" flag, None when it cannot be read.
+    try:
+        dev = os.stat(path).st_dev
+        base = "/sys/dev/block/%d:%d" % (os.major(dev), os.minor(dev))
+    except OSError:
+        return None
+    for cand in (base + "/queue/rotational", base + "/../queue/rotational"):
+        try:
+            with open(cand) as f:
+                return f.read().strip() == "0"
+        except OSError:
+            continue
+    return None
+
+
+def _scrub_notes(paths):
+    # Honest limits for the disks these files sit on. One line per distinct problem.
+    notes, seen = [], set()
+    for path in paths:
+        kind = _fs_type(path)
+        if kind in COW_FS and ("cow", kind) not in seen:
+            seen.add(("cow", kind))
+            notes.append("%s is copy-on-write: every write goes to NEW blocks, so the old bytes are NOT overwritten. "
+                         "The overwrite here cannot reach them (and snapshots keep them too)." % kind)
+        elif kind.startswith(REMOTE_FS) and ("net", kind) not in seen:
+            seen.add(("net", kind))
+            notes.append("%s is a network or layered filesystem: the server decides what happens to the old bytes." % kind)
+        ssd = _is_ssd(path)
+        if ssd is True and "ssd" not in seen:
+            seen.add("ssd")
+            notes.append("This is an SSD: its controller may keep the old bytes in cells it has remapped. The overwrite lowers "
+                         "the risk, it does not remove it. Rotate any secret that was in these files.")
+            notes.append("To let the drive clean freed cells sooner, run (needs root): sudo fstrim -v %s" % (_mount_of(path)[0] or "/"))
+    notes.append("Backups and snapshots (restic, Timeshift, ...) taken earlier still hold the old text.")
+    return notes
+
+
+def _scrub_replace(path, offset, old_size, new_tail=b"", spans=None):
+    """Overwrite the byte ranges `spans` (default: [offset, old_size)) of `path` in place, twice (random bytes, then
+    zeros), pushing each pass to the disk with fsync. Only then write `new_tail` at `offset` and cut the file there.
+    One thread, one core, no temp file: the old blocks themselves are what gets overwritten. Raises OSError if the
+    file is not a plain file or changed. If it is interrupted, lines you wanted to keep are never lost: they are
+    only moved after the removed bytes are already destroyed."""
+    fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        if st.st_size != old_size:
+            raise OSError(errno.EBUSY, "the file changed while safeshell was working; nothing was overwritten")
+        for fill in (os.urandom, lambda n: bytes(n)):
+            for lo, hi in (spans if spans is not None else [(offset, old_size)]):
+                pos = lo
+                while pos < hi:
+                    n = min(SCRUB_CHUNK, hi - pos)
+                    data, done = fill(n), 0
+                    while done < n:
+                        done += os.pwrite(fd, data[done:], pos + done)
+                    pos += n
+            os.fsync(fd)
+        done = 0
+        while done < len(new_tail):
+            done += os.pwrite(fd, new_tail[done:], offset + done)
+        os.ftruncate(fd, offset + len(new_tail))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _hist_kind(path, lines):
+    # "fish" (entries span several lines), "zsh" (a command can continue after a trailing backslash) or "bash".
+    first = next((l for l in lines if l.strip()), b"")
+    if os.path.basename(path) == "fish_history" or first.startswith(b"- cmd:"):
+        return "fish"
+    if os.path.basename(path) == "zsh_history" or re.match(rb"^: \d+:\d+;", first):
+        return "zsh"
+    return "bash"
+
+
+def _records(lines, kind):
+    # One history ENTRY = a list of line numbers that must be kept or removed together. Blank lines belong to none.
+    # bash: a command, with its #timestamp line above it. zsh: a command plus its backslash-continued lines.
+    # fish: "- cmd:" plus the indented lines under it (when, paths).
+    recs, i, n = [], 0, len(lines)
+    while i < n:
+        ln = lines[i]
+        if not ln.strip():
+            i += 1
+        elif kind == "fish":
+            j = i + 1
+            while j < n and lines[j].startswith(b" "):
+                j += 1
+            recs.append(list(range(i, j))); i = j
+        elif kind == "zsh":
+            j = i
+            while j + 1 < n and (len(lines[j]) - len(lines[j].rstrip(b"\\"))) % 2 == 1:
+                j += 1
+            recs.append(list(range(i, j + 1))); i = j + 1
+        elif TS_RE.match(ln):
+            if i + 1 < n and lines[i + 1].strip() and not TS_RE.match(lines[i + 1]):
+                recs.append([i, i + 1]); i += 2
+            else:
+                i += 1
+        else:
+            recs.append([i]); i += 1
+    return recs
+
+
+def _erase_targets(lines, n, needle, kind="bash"):
+    # Which entries go: the last n, or every one containing `needle` (a timestamp line is not searched).
+    recs = _records(lines, kind)
+    hit = lambda rec: any(needle in lines[j] for j in rec if not TS_RE.match(lines[j]))  # noqa: E731
+    take = recs[-n:] if n else [r for r in recs if hit(r)]
+    return recs, take, {j for r in take for j in r}
+
+
+def _plan(lines, drop, size):
+    # Where to write: the first removed byte, what the file should hold from there, and the exact removed byte ranges.
+    first = min(drop)
+    offset = sum(len(l) + 1 for l in lines[:first])
+    tail = b"\n".join(l for i, l in enumerate(lines) if i not in drop)[offset:]
+    spans, pos = [], 0
+    for i, l in enumerate(lines):
+        end = min(pos + len(l) + 1, size)
+        if i in drop and end > pos:
+            if spans and spans[-1][1] == pos:
+                spans[-1] = (spans[-1][0], end)
+            else:
+                spans.append((pos, end))
+        pos += len(l) + 1
+    return offset, tail, spans
+
+
+def _open_shells(proc="/proc", uid=None):
+    # Your own shells that are open on a terminal (bash, zsh, fish): each holds history in memory and can write
+    # erased lines back to the file when it exits. Returns [(pid, name)], [] if none or /proc is unreadable.
+    out, me = [], os.getuid() if uid is None else uid
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    for d in names:
+        if not d.isdigit() or int(d) == os.getpid():
+            continue
+        try:
+            if os.stat(os.path.join(proc, d)).st_uid != me:
+                continue
+            with open(os.path.join(proc, d, "stat")) as f:
+                st = f.read()
+        except OSError:
+            continue
+        head, _, rest = st.rpartition(")")
+        comm, f2 = head.partition("(")[2], rest.split()
+        if comm.lstrip("-") in ("bash", "zsh", "fish") and len(f2) > 4 and f2[4] != "0":
+            out.append((int(d), comm.lstrip("-")))
+    return sorted(out)
+
+
+def _tell_open_shells(w):
+    sh = _open_shells()
+    if sh:
+        w("%d of your shells are open on a terminal (%s). Each keeps history in memory and can write the erased "
+          "entries back when it closes. In each one run:  history -c; history -r   (fish: history clear is not needed, "
+          "just close it)\n" % (len(sh), ", ".join("%s pid %d" % (n, p) for p, n in sh[:6]) + (", ..." if len(sh) > 6 else "")))
+    else:
+        w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
+
+
+def _erase_some(given, n, needle, yes):
+    # Last N lines, or every line containing TEXT. Only the bytes from the first removed line to the end of the file
+    # are overwritten and rewritten; the lines before it are not touched. Exit codes: 0 done / nothing to do,
+    # 10 you said no, 1 failed.
     path = os.path.realpath(os.path.expanduser(given))
     w = sys.stdout.write
     try:
@@ -2449,52 +2687,76 @@ def _erase_last(n, yes):
     except OSError as e:
         sys.stderr.write("safeshell: cannot read %s: %s\n" % (given, e.strerror)); sys.exit(1)
     lines = data.split(b"\n")
-    entries = [i for i, ln in enumerate(lines) if ln.strip() and not TS_RE.match(ln)]
-    if not entries:
+    kind = _hist_kind(path, lines)
+    recs, take, drop = _erase_targets(lines, n, needle.encode("utf-8", "surrogateescape") if needle else b"", kind)
+    if not recs:
         w("The history file is empty, nothing to erase.\n"); sys.exit(0)
-    take = entries[-n:]
-    drop = set()
-    for i in take:
-        drop.add(i)
-        if i and TS_RE.match(lines[i - 1]):
-            drop.add(i - 1)
+    if not take:
+        w("No entry in %s contains that text, nothing to erase.\n" % given); sys.exit(0)
     _hist_engine(False)         # preview: hide anything that looks like a secret
-    w("This will delete the last %d line(s) of %s%s:\n" % (
-        len(take), given, "" if n <= len(entries) else " (that is all %d it has)" % len(entries)))
+    w("This will overwrite and delete %d entr%s of %s%s:\n" % (
+        len(take), "y" if len(take) == 1 else "ies", given, "" if not n or n <= len(recs) else " (that is all %d it has)" % len(recs)))
     shown = take[-10:]
     if len(take) > len(shown):
-        w("  ... %d earlier line(s) not shown\n" % (len(take) - len(shown)))
-    for i in shown:
-        w("  %s\n" % _preview(_history_hit(lines[i], False)[1]))
+        w("  ... %d earlier entr%s not shown\n" % (len(take) - len(shown), "y" if len(take) - len(shown) == 1 else "ies"))
+    for rec in shown:
+        cmd = [j for j in rec if not TS_RE.match(lines[j])][0]
+        w("  %s%s\n" % (_preview(_history_hit(lines[cmd], False)[1]), "  (+%d more line(s))" % (len(rec) - 1 - (cmd - rec[0])) if len(rec) - 1 - (cmd - rec[0]) > 0 else ""))
     if not yes:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             sys.stderr.write("safeshell: not a terminal; add --yes to erase without asking.\n"); sys.exit(10)
-        if _ask("Delete these %d line(s)? [y/N]: " % len(take), "n").lower() not in ("y", "yes"):
+        if _ask("Delete these %d entr%s? [y/N]: " % (len(take), "y" if len(take) == 1 else "ies"), "n").lower() not in ("y", "yes"):
             w("Left unchanged.\n"); sys.exit(10)
+    offset, tail, spans = _plan(lines, drop, len(data))
     try:
-        _rewrite(path, [l for i, l in enumerate(lines) if i not in drop])
+        _scrub_replace(path, offset, len(data), tail, spans)
     except OSError as e:
-        sys.stderr.write("safeshell: could not rewrite %s: %s\n" % (given, e.strerror)); sys.exit(1)
-    w("Deleted the last %d line(s) of %s.\n" % (len(take), given))
-    w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
+        sys.stderr.write("safeshell: could not overwrite %s: %s\n" % (given, e.strerror)); sys.exit(1)
+    w("Overwrote and deleted %d entr%s of %s (%d bytes overwritten twice; the entries you keep were never overwritten).\n"
+      % (len(take), "y" if len(take) == 1 else "ies", given, sum(b - a for a, b in spans)))
+    for note in _scrub_notes([path]):
+        w("Note: %s\n" % note)
+    _tell_open_shells(w)
     sys.exit(0)
 
+
 def cmd_historyerase(args):
-    # Exit codes: 0 erased (or nothing to erase), 10 you said no, 1 a file could not be emptied.
-    nums = [a for a in args if re.fullmatch(r"[0-9]+", a)]
-    flags = [a for a in args if a not in nums]
-    if any(a not in ("--yes", "--all") for a in flags) or len(nums) > 1:
-        sys.stderr.write(USAGE); sys.exit(2)
-    yes, every = "--yes" in flags, "--all" in flags
-    if nums:
-        if every:
-            sys.exit("safeshell: a number works on your bash history only; drop --all, or drop the number to erase everything.")
-        if int(nums[0]) < 1:
-            sys.exit("safeshell: the number of lines must be 1 or more.")
-        _erase_last(int(nums[0]), yes)
-    main_file = (os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
+    # Exit codes: 0 erased (or nothing to erase), 10 you said no, 1 a file could not be overwritten, 2 bad options.
+    yes = shred = False
+    n = needle = target = None
+    it = iter(args)
+    for a in it:
+        if a == "--yes":
+            yes = True
+        elif a == "--shredall":
+            shred = True
+        elif a == "--all":
+            sys.stderr.write("safeshell: --all is gone. --shredall empties the same files and also overwrites the old bytes.\n")
+            sys.exit(2)
+        elif a in ("--match", "--file"):
+            v = next(it, None)
+            if not v or v in ("--yes", "--shredall", "--all", "--match", "--file"):   # the value is missing
+                sys.stderr.write(USAGE); sys.exit(2)
+            if a == "--match":
+                needle = v
+            else:
+                target = v
+        elif re.fullmatch(r"[0-9]+", a) and n is None:
+            n = int(a)
+        else:
+            sys.stderr.write(USAGE); sys.exit(2)
+    if n is not None and n < 1:
+        sys.stderr.write("safeshell: the number of lines must be 1 or more.\n"); sys.exit(2)
+    if n is not None and needle is not None:
+        sys.stderr.write("safeshell: pick one: the last N lines, or --match TEXT.\n"); sys.exit(2)
+    if shred and (n is not None or needle is not None or target):
+        sys.stderr.write("safeshell: --shredall takes only --yes. It does every history file; to aim at one, use N, --match or --file.\n")
+        sys.exit(2)
+    main_file = (target or os.environ.get("SAFESHELL_HISTFILE") or os.environ.get("HISTFILE")
                  or os.path.expanduser("~/.bash_history"))
-    names = [main_file] + (list(OTHER_HISTORY) if every else [])
+    if n is not None or needle is not None:
+        _erase_some(main_file, n, needle, yes)
+    names = [main_file] + (list(OTHER_HISTORY) if shred else [])
     found, seen = [], set()
     for given in names:
         path = os.path.realpath(os.path.expanduser(given))
@@ -2506,7 +2768,7 @@ def cmd_historyerase(args):
     if not found:
         w("No history file found, nothing to erase.\n")
         sys.exit(0)
-    w("This will empty, permanently:\n")
+    w("This will overwrite with random bytes, then zeros, then empty, permanently:\n")
     for given, path, size in found:
         w("  %s  (%d bytes)\n" % (given, size))
     if not yes:
@@ -2517,15 +2779,15 @@ def cmd_historyerase(args):
     failed = False
     for given, path, size in found:
         try:
-            with open(path, "r+b") as f:
-                f.truncate(0)
-            w("Emptied %s.\n" % given)
+            _scrub_replace(path, 0, os.path.getsize(path))
+            w("Overwrote and emptied %s.\n" % given)
         except OSError as e:
-            sys.stderr.write("safeshell: could not empty %s: %s\n" % (given, e.strerror)); failed = True
+            sys.stderr.write("safeshell: could not overwrite %s: %s\n" % (given, e.strerror)); failed = True
+    for note in _scrub_notes([p for _, p, _ in found]):
+        w("Note: %s\n" % note)
     if not failed:
-        w("Other open terminals keep their own copy in memory: run `history -c` in each one.\n")
+        _tell_open_shells(w)
     sys.exit(1 if failed else 0)
-
 
 
 # =============================================================================
@@ -2569,10 +2831,13 @@ HISTORY
   safeshell --delete [--dry-run] [--yes] [--strict] [FILE...]
                                 find secret-looking lines in history, show
                                 them, ask, then remove them
-  safeshell --historyerase [N] [--all] [--yes]
-                                empty ALL history (asks first), or only the
-                                last N lines; --all adds python, mysql, psql,
-                                node, sqlite, less (not with N)
+  safeshell --historyerase [N | --match TEXT] [--file F] [--yes]
+                                overwrite, then delete: the last N lines, every
+                                line containing TEXT, or (no N) the whole file
+  safeshell --historyerase --shredall [--yes]
+                                overwrite and empty every history file: bash,
+                                zsh, fish, python, node, mysql, psql, sqlite,
+                                redis, less
 
 TERMINAL
   safeshell --scroll [N]        raise scrollback to N lines (100-1000000);
@@ -2592,6 +2857,7 @@ Examples:
   safeshell --preflight .env docker-compose.yml
   asciinema rec demo.cast; safeshell --filter < demo.cast > demo-safe.cast
   safeshell --historyerase 5
+  safeshell --historyerase --match AWS_SECRET
 """ % VERSION
 
 
@@ -2601,9 +2867,10 @@ def _level_menu(w):
     w("   [2] STANDARD  Secrets + IP/MAC addresses, emails, cloud ids. Username still shows.\n")
     w("                 For: screen shares, tickets, AI chats. (recommended)\n")
     w("   [3] PRIVATE   Standard + username, home-folder names, internal host names,\n")
-    w("                 search words in URLs. For: recordings and posts you will share.\n")
-    w("   [4] PUBLIC    Private + domain names, remote ports, UUIDs. Local ports, commit\n")
-    w("                 hashes and normal output stay readable. For: live streams.\n")
+    w("                 search words in URLs, harmless hashes (commit ids, checksums).\n")
+    w("                 For: recordings and posts you will share.\n")
+    w("   [4] PUBLIC    Private + domain names, remote ports, UUIDs. Local ports and\n")
+    w("                 normal output stay readable. For: live streams.\n")
 
 
 def _ask_strict(prompt, default=""):
@@ -2815,17 +3082,21 @@ def selftest_cases():
         (1, ".pgpass line", "db.test:5432:app:bob:%s" % pw, pw),
         (1, "password label in German", "Passwort: %s" % pw, pw),
         (1, "card security code", '{"cvv": "731"}', "731"),
+        (1, "Kerberos roast hash", "$krb5tgs$23$*svc$CORP.LOCAL$spn*$" + "ab12" * 8 + "$" + "cd34" * 40, "ab12ab12ab12"),
+        (1, "MySQL password hash", "root | *2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19 | localhost", "2470C0C06DEE42FD"),
+        (1, "PostgreSQL md5 hash", "app:md58846f7eaee8fb117ad06bdd830b7586c", "8846f7eaee8fb117"),
         (1, "Windows LM:NT hash", "Administrator:500:aad3b435b51404eeaad3b435b51404ee:8846f7eaee8fb117ad06bdd830b7586c:::", "8846f7eaee8fb117ad06bdd830b7586c"),
         (2, "IP address", "connected to 203.0.114.77 ok", "203.0.114.77"),
         (2, "MAC address", "link/ether 08:00:27:4e:66:a1", "08:00:27:4e:66:a1"),
         (2, "email", "mail bob@corp.test", "bob@corp.test"),
         (3, "home folder", "/home/demoperson/projects", "demoperson"),
         (3, "search words in a URL", 'GET /search?q=my+private+topic HTTP/1.1', "my+private+topic"),
+        (3, "harmless hash (commit id)", "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1", "1fa644d35db41d94e5ef"),
         (4, "domain name", "ssh admin@build.acme-secret.net", "acme-secret"),
     ]
     stay = [
         "Version 10.0.19.1 installed", "test_login.py::test_ok pass: 12 failed: 0", "listening on 127.0.0.1:8080",
-        "commit 1fa644d35db41d94e5efaf89fc43c5fa52f8b2b1", "Screenshot_20261128_004925.png",
+        "Screenshot_20261128_004925.png",
         "tokenizer: bert", "Primary key: id", "secret: true", "libqt5network5t64 1.2.3", "total 48",
         "drwxr-xr-x  5 root root 4096 Nov 28 10:20 .", "echo $1$HOME_DIR and price $5$ each", "mytool --password $PASSWORD --user bob",
         "daemon:*:19000:0:99999:7:::", "order id 4111111111111112",

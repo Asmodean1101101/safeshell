@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build dist/safeshell-<version>.txt: ONE file that is both the readme and the installer.
 
-    less  safeshell-8.1.1.txt      read it
-    sh    safeshell-8.1.1.txt      install it   (pasting the whole file into a terminal works too)
+    less  safeshell-8.1.3.txt      read it
+    sh    safeshell-8.1.3.txt      install it   (pasting the whole file into a terminal works too)
 
 How it works: the file is valid POSIX sh. The readme sits inside `: <<'WORD' ... WORD`, which sh
 ignores. After it come the program and install.sh as quoted here-documents (nothing in them is
