@@ -9,7 +9,6 @@
 # It asks no questions (so it also works when piped: sh install.sh).
 set -eu
 
-VERSION="8.1.2"
 PREFIX="${HOME}/.local"
 KEEP_BASHRC=0
 UNINSTALL=0
@@ -62,6 +61,16 @@ path_block() {
 
 has_block() { [ -f "$RC" ] && grep -q "^$START\$" "$RC" 2>/dev/null; }
 
+# The marked block is either the old v7 block (several lines of its own) or the one-line PATH block this installer
+# writes. Only the old one is worth replacing: replacing our own block again would back up ~/.bashrc on every run.
+has_old_block() {
+  has_block && awk -v s="$START" -v e="$END" '
+    $0 == s { inb = 1; next }
+    $0 == e { inb = 0; next }
+    inb && $0 !~ /^# \(added by the safeshell installer/ && $0 !~ /^case ":\$PATH:" in / { old = 1 }
+    END { exit !old }' "$RC"
+}
+
 # Replace (or remove) the marked block in ~/.bashrc. $1 = replace | remove
 edit_block() {
   tmp="$RC.safeshell.tmp.$$"
@@ -105,6 +114,10 @@ if [ -z "$SRC" ]; then
   else echo "install: cannot find the safeshell program next to install.sh" >&2; exit 1; fi
 fi
 
+# the version being installed comes from the program itself, so it can never be out of date here
+VERSION=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' "$SRC" | head -n 1)
+[ -n "$VERSION" ] || VERSION="unknown"
+
 PY=""
 for cand in python3 python; do
   if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' 2>/dev/null; then
@@ -144,7 +157,7 @@ if [ "$DRY" = 0 ]; then
 fi
 
 # the old v7 block: replace it by a PATH-only block (v8 needs nothing in ~/.bashrc)
-if has_block; then
+if has_old_block; then
   if [ "$KEEP_BASHRC" = 1 ]; then
     say "  ~/.bashrc still has the old v7 block (kept, as asked). It is not needed any more."
   elif [ "$DRY" = 1 ]; then
@@ -154,6 +167,8 @@ if has_block; then
     edit_block replace
     say "  replaced the old v7 block in ~/.bashrc with a one-line PATH block (v8 needs nothing else there)"
   fi
+elif has_block; then
+  :                                   # our own PATH block from an earlier install: nothing to do
 elif [ -f "$RC" ] && grep -q 'safeshell toggles (added by installer)' "$RC" 2>/dev/null; then
   say "  NOTE: ~/.bashrc has old v5 safeshell lines (safeoff/safeon/safestatus). Delete them by hand."
 fi

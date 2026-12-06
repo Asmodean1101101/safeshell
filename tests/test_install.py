@@ -71,6 +71,49 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(f.read(), text)         # second run changes nothing
         self.assertEqual(again.returncode, 0)
 
+    def test_the_version_shown_is_the_version_installed(self):
+        r = sh_run(self.SHELL, INSTALL, self.home)
+        self.assertIn(b"Installing safeshell 8.2.0", r.stdout)
+        r = sh_run(self.SHELL, INSTALL, self.home)
+        self.assertIn(b"Installing safeshell 8.2.0", r.stdout)            # same version again: not "Upgrading"
+        self.assertNotIn(b"8.1.2", r.stdout)
+        self.assertNotIn(b"Upgrading", r.stdout)
+
+    def test_upgrade_message_names_both_real_versions(self):
+        sh_run(self.SHELL, INSTALL, self.home)
+        prog = os.path.join(self.bin, "safeshell")
+        with open(prog) as f:
+            body = f.read()
+        with open(prog, "w") as f:
+            f.write(body.replace('VERSION = "8.2.0"', 'VERSION = "8.0.0"', 1))
+        r = sh_run(self.SHELL, INSTALL, self.home)
+        self.assertIn(b"Upgrading safeshell 8.0.0 -> 8.2.0", r.stdout)
+
+    def test_our_own_path_block_is_not_replaced_or_backed_up_again(self):
+        rc = os.path.join(self.home, ".bashrc")
+        with open(rc, "w") as f:
+            f.write(V7_BLOCK)
+        r1 = sh_run(self.SHELL, INSTALL, self.home)
+        self.assertIn(b"replaced the old v7 block", r1.stdout)
+        backups = [x for x in os.listdir(self.home) if "safeshell-backup" in x]
+        self.assertEqual(len(backups), 1)
+        with open(rc) as f:
+            after_first = f.read()
+        r2 = sh_run(self.SHELL, INSTALL, self.home)
+        self.assertNotIn(b"v7 block", r2.stdout)
+        self.assertNotIn(b"backed up", r2.stdout)
+        self.assertEqual([x for x in os.listdir(self.home) if "safeshell-backup" in x], backups)
+        with open(rc) as f:
+            self.assertEqual(f.read(), after_first)
+
+    def test_dry_run_says_nothing_about_a_v7_block_when_only_our_block_is_there(self):
+        sh_run(self.SHELL, INSTALL, self.home, "--add-path")
+        rc = os.path.join(self.home, ".bashrc")
+        with open(rc) as f:
+            self.assertIn("# >>> safeshell >>>", f.read())
+        r = sh_run(self.SHELL, INSTALL, self.home, "--dry-run")
+        self.assertNotIn(b"v7 block", r.stdout)
+
     def test_keep_bashrc(self):
         rc = os.path.join(self.home, ".bashrc")
         with open(rc, "w") as f:
