@@ -128,7 +128,7 @@ COMMAND LIST
     safeshell --historyerase --shredall   Do it to every history file (bash, zsh, fish, python, ...)
 
   Terminal
-    safeshell --scroll [N]        Raise how far back you can scroll to N lines
+    safeshell --scroll [N]        Find your terminal and show how to set its scrollback to N lines
     safeshell --panic             Clear the screen and scrollback right now
 
   Other
@@ -491,11 +491,16 @@ SCROLLBACK   (--scroll, --panic)
 
 How far back you can scroll is a setting of the terminal window, not the shell.
 
-    safeshell --scroll          Show the terminal it found and the current limit.
-    safeshell --scroll 50000    Set the limit to 50000 lines (100 to 1000000).
+    safeshell --scroll          Find your terminal and show how to raise its scrollback
+                                (the steps are for 50000 lines).
+    safeshell --scroll 20000    The same, with the steps written for 20000 lines
+                                (100 to 1000000).
 
-It changes the setting for you in the terminals it knows, and prints the exact
-steps for the rest. Over SSH the setting lives on your own computer.
+It tells you which terminal it found, the current limit where it can be read, and
+the exact menu path or setting for that terminal. It never changes a setting
+itself: you make the change. Over SSH the setting lives on your own computer.
+If it names the wrong terminal, run it again from a plain new window of the one
+you mean.
 
 If something slips through while you are live:
 

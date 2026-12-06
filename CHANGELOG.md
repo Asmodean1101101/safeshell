@@ -38,6 +38,14 @@ WHAT CHANGED IN v8.2.0
   - New tests/test_erase.py (45 tests; they only touch temporary folders). Not tested: a real btrfs or SSD, and a terminal prompt (the tests pass
     --yes or run without a terminal).
 
+  safeshell --scroll only finds your terminal and tells you how
+  - It used to change some terminals' settings itself (gsettings, xfconf, a Konsole escape code, tmux). It now never
+    changes anything: it names your terminal, shows the current limit where it can be read, and prints the exact steps
+    for that terminal (safeshell --scroll N writes them for N lines; default 50000). Konsole in particular was only
+    changed for the current tab and could not be read back, which looked like it did not work.
+  - tmux is covered by steps too: tmux set-option -g history-limit N and the line for ~/.tmux.conf.
+  - New tests/test_scroll.py (12 tests), including a check that no command that sets anything is ever run.
+
 WHAT CHANGED IN v8.1.3
 ----------------------
   Hashes are now part of the global <REDACTED> item

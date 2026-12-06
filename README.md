@@ -36,6 +36,7 @@ USE
     some_command | unredact    show ONE command's output untouched
     safeshell --setup          choose the level (1-4) and which names to hide
     safeshell --preflight FILE look at a file BEFORE you show it
+    safeshell --scroll         find your terminal; how to raise its scrollback
     safeshell --help           every command
 
 Start safeshell BEFORE you stream or share. You are protected when your prompt
@@ -45,7 +46,7 @@ hostname.
 
 CLEAN UP YOUR HISTORY
 ---------------------
-    safeshell --delete                     find secret-looking lines, then remove
+    safeshell --delete                     find secret-looking lines and remove
     safeshell --historyerase 5             remove the last 5 history entries
     safeshell --historyerase --match TEXT  remove every entry containing TEXT
     safeshell --historyerase --shredall    empty EVERY history file (bash, zsh,

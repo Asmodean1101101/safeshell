@@ -1,4 +1,4 @@
-: <<'SAFESHELL_README_END_2B8D38B8E9'
+: <<'SAFESHELL_README_END_9D433CED4D'
 ================================================================================
   SAFESHELL 8.2.0 - hides sensitive-looking text in your terminal output
   This ONE file is both the readme and the installer.
@@ -11,7 +11,7 @@
   It installs one program into ~/.local/bin and changes nothing else, except that
   an old v7 block in ~/.bashrc is replaced (after a backup). Nothing is sent anywhere.
   The program is inside this file; its checksum is checked before anything is installed:
-    safeshell  sha256 7ff70d8ce93ef90b823a6a0a96151fcc735df50df915b58dc644372bb198b5bc
+    safeshell  sha256 30c80a599d011e859704def3ac33f9df2bf2adb2589dee2e6e4896debc062379
     install.sh sha256 cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
 ================================================================================
 ================================================================================
@@ -51,6 +51,7 @@ USE
     some_command | unredact    show ONE command's output untouched
     safeshell --setup          choose the level (1-4) and which names to hide
     safeshell --preflight FILE look at a file BEFORE you show it
+    safeshell --scroll         find your terminal; how to raise its scrollback
     safeshell --help           every command
 
 Start safeshell BEFORE you stream or share. You are protected when your prompt
@@ -60,7 +61,7 @@ hostname.
 
 CLEAN UP YOUR HISTORY
 ---------------------
-    safeshell --delete                     find secret-looking lines, then remove
+    safeshell --delete                     find secret-looking lines and remove
     safeshell --historyerase 5             remove the last 5 history entries
     safeshell --historyerase --match TEXT  remove every entry containing TEXT
     safeshell --historyerase --shredall    empty EVERY history file (bash, zsh,
@@ -93,7 +94,7 @@ Found a leak or a false hit? Open an issue and describe the SHAPE of the text.
 Never paste a real secret.
 
 MIT license. See LICENSE.
-SAFESHELL_README_END_2B8D38B8E9
+SAFESHELL_README_END_9D433CED4D
 
 # ---- installer: everything above this line is the readme and is ignored when you run the file ----
 safeshell_install() (
@@ -101,7 +102,7 @@ safeshell_install() (
   SS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/safeshell-install.XXXXXX")
   cleanup() { rm -f "$SS_TMP/safeshell" "$SS_TMP/install.sh"; rmdir "$SS_TMP" 2>/dev/null || true; }
   trap cleanup EXIT HUP INT TERM
-  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_AFB5262F97'
+  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_E459B02EC1'
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: MIT
@@ -2311,7 +2312,7 @@ def cmd_delete(args):
         w("The scan is pattern-based: a short unlabeled password (hunter2) is not recognised.\n")
     sys.exit(1 if failed else 0)
 
-# ---------- scrollback: set the terminal's limit, or print how ----------
+# ---------- scrollback: find the terminal and say how to change its limit (changes nothing itself) ----------
 
 def _run(cmd):
     import subprocess
@@ -2402,40 +2403,10 @@ def _gs_lines(t):
     rc, out = _run(["gsettings", "get", t[0], t[1]])
     return out.split()[-1] if rc == 0 and out else ""
 
-def _scroll_gsettings(term, n):
-    t = _gs_target(term)
-    if not t:
-        return False
-    schema, key, flag, flagval = t
-    rc, keys = _run(["gsettings", "list-keys", schema])
-    if rc != 0 or key not in keys.split():      # unknown schema or key: do not guess
-        return False
-    if flag in keys.split():
-        _run(["gsettings", "set", schema, flag, flagval])
-    rc, _ = _run(["gsettings", "set", schema, key, str(n)])
-    return rc == 0 and _gs_lines(t) == str(n)
-
 def _xfce_new_enough():
     rc, out = _run(["xfce4-terminal", "--version"])
     m = re.search(r"(\d+)\.(\d+)", out) if rc == 0 else None
     return bool(m) and (int(m.group(1)), int(m.group(2))) >= (1, 1)   # 1.1.0 moved settings to xfconf
-
-def _scroll_xfce(n):
-    if not _xfce_new_enough():
-        return False
-    ch = ["xfconf-query", "-c", "xfce4-terminal"]
-    _run(ch + ["-p", "/scrolling-unlimited", "-n", "-t", "bool", "-s", "false"])
-    rc, _ = _run(ch + ["-p", "/scrolling-lines", "-n", "-t", "uint", "-s", str(n)])
-    _, now = _run(ch + ["-p", "/scrolling-lines"])
-    return rc == 0 and now == str(n)
-
-def _scroll_konsole(n):
-    # What Konsole's own `konsoleprofile` command sends: it changes THIS tab's profile.
-    if not sys.stdout.isatty():
-        return False
-    sys.stdout.write("\033]50;HistorySize=%d\a\033]50;HistoryMode=1\a" % n)
-    sys.stdout.flush()
-    return True
 
 def _current_limit(term):
     if term == "tmux":
@@ -2449,9 +2420,11 @@ def _current_limit(term):
         return out if rc == 0 else ""
     return ""
 
-AUTO = ("tmux", "gnome-terminal", "ptyxis", "gnome-console", "xfce4-terminal", "konsole")
 
 STEPS = {
+    "tmux": lambda n: ["tmux: it keeps its own history. To change it now (applies to NEW panes and windows):",
+                       "    tmux set-option -g history-limit %d" % n,
+                       "To keep it, add this line to ~/.tmux.conf:   set -g history-limit %d" % n],
     "gnome-terminal": lambda n: ["GNOME Terminal: Preferences > your profile > Scrolling >",
                                  "tick 'Limit scrollback to' and set %d lines (or untick it for unlimited)." % n],
     "ptyxis": lambda n: ["Ptyxis: Preferences > Profiles > your profile, find the scrollback setting",
@@ -2461,7 +2434,8 @@ STEPS = {
     "xfce4-terminal": lambda n: ["XFCE Terminal: Edit > Preferences > Scrolling > Scrollback = %d lines (untick Unlimited)." % n,
                                  "Before version 1.1 it lived in ~/.config/xfce4/terminal/terminalrc as ScrollingLines=%d" % n,
                                  "(close all terminal windows before editing that file)."],
-    "konsole": lambda n: ["Konsole: Settings > Edit Current Profile > Scrolling > Fixed size = %d lines." % n,
+    "konsole": lambda n: ["Konsole: Settings > Edit Current Profile > Scrolling > Fixed size = %d lines" % n,
+                          "(or choose Unlimited), then Apply and OK. New tabs use it too.",
                           "Or in ~/.local/share/konsole/<your profile>.profile:",
                           "    [Scrolling]", "    HistoryMode=1", "    HistorySize=%d" % n],
     "qterminal": lambda n: ["QTerminal: open Preferences and look for the History / Scrollback limit;",
@@ -2506,60 +2480,26 @@ STEPS = {
 }
 
 def cmd_scroll(args):
+    # Finds your terminal and says how to change its scrollback. It never changes a setting itself.
     if len(args) > 1:
         sys.stderr.write(USAGE); sys.exit(2)
+    n = 50000
+    if args:
+        if not args[0].isdigit() or not (100 <= int(args[0]) <= 1000000):
+            sys.exit("safeshell: --scroll takes a number of lines from 100 to 1000000, e.g. safeshell --scroll 50000")
+        n = int(args[0])
     term = _detect_terminal()
-    label = NAMES.get(term, term)
     w = sys.stdout.write
-    if not args:
-        w("safeshell scrollback: terminal looks like: %s\n" % label)
-        cur = _current_limit(term)
-        if cur:
-            w("current limit: %s lines\n" % cur)
-        w("Set it with:  safeshell --scroll 50000\n")
-        sys.exit(0)
-    if not args[0].isdigit() or not (100 <= int(args[0]) <= 1000000):
-        sys.exit("safeshell: --scroll takes a number of lines from 100 to 1000000, e.g. safeshell --scroll 50000")
-    n = int(args[0])
-    if term == "tmux":
-        rc, _ = _run(["tmux", "set-option", "-g", "history-limit", str(n)])
-        if rc == 0:
-            w("tmux history-limit set to %d lines.\n" % n)
-            w("It applies to NEW panes and windows. To keep it after tmux restarts, add to ~/.tmux.conf:\n")
-            w("    set -g history-limit %d\n" % n)
-            sys.exit(0)
-        w("Could not talk to tmux.\n")
-        w("Add to ~/.tmux.conf:  set -g history-limit %d\n" % n)
-        sys.exit(1)
-    done = False
-    if term in ("gnome-terminal", "ptyxis", "gnome-console"):
-        done = _scroll_gsettings(term, n)
-        if done:
-            w("%s scrollback set to %d lines%s.\n" % (label, n, " (default profile)" if term != "gnome-console" else ""))
-            w("It usually applies at once; if not, open a new tab or window.\n")
-            if term != "gnome-console":
-                w("If you use a different profile: Preferences > that profile > Scrolling.\n")
-    elif term == "xfce4-terminal":
-        done = _scroll_xfce(n)
-        if done:
-            w("XFCE Terminal scrollback set to %d lines.\n" % n)
-            w("It usually applies at once; if not, open a new tab or window.\n")
-    elif term == "konsole":
-        done = _scroll_konsole(n)
-        if done:
-            w("Konsole: this tab now keeps %d lines (fixed size). I cannot read it back from here, so\n" % n)
-            w("check Settings > Edit Current Profile > Scrolling. It lasts for THIS tab only; for new tabs:\n")
-            for l in STEPS["konsole"](n):
-                w("  " + l + "\n")
-    if done:
-        sys.exit(0)
-    if term in AUTO:
-        w("Detected: %s. I could not change it from here, so here is how:\n" % label)
-    else:
-        w("Detected: %s. safeshell cannot change this one itself, so here is how:\n" % label)
+    w("safeshell scrollback: your terminal looks like: %s\n" % NAMES.get(term, term))
+    cur = _current_limit(term)
+    if cur:
+        w("current limit: %s lines\n" % cur)
+    w("To scroll back %d lines:\n" % n)
     for l in STEPS.get(term, STEPS["unknown"])(n):
         w("  " + l + "\n")
-    sys.exit(1 if term in AUTO else 0)
+    w("Not your terminal? Run this again from a plain new window of the one you mean.\n")
+    w("Safeshell only tells you how; it never changes your terminal's settings. (Another size: safeshell --scroll N)\n")
+    sys.exit(0)
 
 # ---------- erase history: overwrite the old bytes, then delete ----------
 OTHER_HISTORY = ("~/.python_history", "~/.node_repl_history", "~/.mysql_history", "~/.psql_history",
@@ -2965,8 +2905,9 @@ HISTORY
                                 redis, less
 
 TERMINAL
-  safeshell --scroll [N]        raise scrollback to N lines (100-1000000);
-                                no N: show terminal and current limit
+  safeshell --scroll [N]        find your terminal and show how to set its
+                                scrollback to N lines (default 50000, range
+                                100-1000000). It changes nothing itself.
   safeshell --panic             clear the screen and scrollback right now
 
 OTHER
@@ -3565,7 +3506,7 @@ if __name__ == "__main__":
         sys.exit(130)
     except BrokenPipeError:
         sys.exit(0)
-SAFESHELL_PROGRAM_END_AFB5262F97
+SAFESHELL_PROGRAM_END_E459B02EC1
   cat > "$SS_TMP/install.sh" <<'SAFESHELL_INSTALLER_END_9AC57656B0'
 #!/bin/sh
 # safeshell installer (POSIX sh: dash, bash, ash, ksh, zsh in sh mode).
@@ -3773,7 +3714,7 @@ SAFESHELL_INSTALLER_END_9AC57656B0
     elif command -v python3 >/dev/null 2>&1; then python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
     else echo "none"; fi
   }
-  want_prog=7ff70d8ce93ef90b823a6a0a96151fcc735df50df915b58dc644372bb198b5bc
+  want_prog=30c80a599d011e859704def3ac33f9df2bf2adb2589dee2e6e4896debc062379
   want_inst=cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
   got_prog=$(sha256_of "$SS_TMP/safeshell")
   got_inst=$(sha256_of "$SS_TMP/install.sh")
