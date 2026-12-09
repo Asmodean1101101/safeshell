@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.2.0"
+VERSION = "8.2.1"
 
 # =============================================================================
 # Levels
@@ -1486,7 +1486,38 @@ class Engine(object):
     # -- the shell prompt: keep colours, hide what is inside ----------------------------------------------
     _SPLIT_ANSI = re.compile(rb"(\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))")
 
-    def redact_prompt(self, raw):
+    _PH_RX = re.compile(rb"<[A-Z][A-Z_]*(?:-\d+)?>")
+
+    @staticmethod
+    def _vwidth(b):
+        """Columns a piece of plain prompt text takes on screen (control bytes take none)."""
+        return sum(1 for ch in b.decode("utf-8", "replace") if ch >= " " and ch != "\x7f")
+
+    def _fit_prompt(self, plain_in, plain_out):
+        """A prompt that is not ours (a nested `su -` shell) was measured by ITS readline: it
+        believes the prompt is as wide as the real text. If our stand-in (<HOST>) is a different
+        width, every wrapped line, history recall and backspace in that shell lands in the wrong
+        column. So make the visible width equal again: pad after a stand-in with dots, or shorten
+        a stand-in (<HOST> -> <HO> -> <H> -> *)."""
+        d = sum(self._vwidth(x) for x in plain_in) - sum(self._vwidth(x) for x in plain_out)
+        if d == 0:
+            return plain_out
+        res = list(plain_out)
+        for idx, seg in enumerate(res):
+            for m in self._PH_RX.finditer(seg):
+                ph = m.group(0)
+                if d > 0:
+                    rep = ph + b"." * d
+                elif len(ph) + d >= 1:
+                    t = len(ph) + d
+                    rep = ph[:t - 1] + b">" if t >= 3 else b"*" * t
+                else:
+                    continue                                   # this stand-in cannot get that short: try the next
+                res[idx] = seg[:m.start()] + rep + seg[m.end():]
+                return res
+        return res
+
+    def redact_prompt(self, raw, fit=False):
         try:
             with _Budget(self.budget):
                 parts = self._SPLIT_ANSI.split(raw)
@@ -1503,6 +1534,11 @@ class Engine(object):
                         out.append(head + self.redact(body, prompt=True) + tail)
                     else:
                         out.append(part)
+                if fit:
+                    idx = [i for i in range(0, len(parts), 2)]
+                    fitted = self._fit_prompt([parts[i] for i in idx], [out[i] for i in idx])
+                    for i, v in zip(idx, fitted):
+                        out[i] = v
                 # the shell wrote the level it started with; show the level in force now
                 return re.sub(rb"\[ss:[1-4]\] ", b"[ss:%d] " % rank(self.level), b"".join(out), count=1)
         except (_Timeout, Exception):
@@ -1578,10 +1614,19 @@ class Stream(object):
         self.last_emit = time.time()
         self._flushed_cur = None
         self.refresh = None       # called at every new prompt: picks up settings you just changed
+        # A shell inside the shell (su -, sudo -i, ssh, docker exec -it ...) does not print our markers.
+        # Its prompt is found by its look (it stops, quiet, on "# " or "$ " ...), shown once with the
+        # hostname hidden but the SAME WIDTH, and what you type after it is passed through untouched.
+        self.in_prompt = False    # the line on screen is a nested shell's prompt plus what you type
+        self.np_raw = b""         # that prompt as the shell wrote it (to find it again when it redraws)
+        self.np_red = b""         # ... and as shown
+        self.np_typed = b""
+        self.in_time = 0.0
 
     # -- public ---------------------------------------------------------------
     def note_input(self, data):
         self.last_in = data if len(data) < 64 else b""
+        self.in_time = time.time()
 
     def pending(self):
         return bool(self.cur) and self.state == self.OUT
@@ -1601,6 +1646,11 @@ class Stream(object):
         now = now or time.time()
         if self.pending() and now - self.last_emit >= self.flush_after:
             try:
+                out = self._nested_prompt() if self.markers else None
+                if out is not None:
+                    self._flushed_cur = self.cur
+                    self.last_emit = now
+                    return out
                 out = self._flush(final=(self.cur == self._flushed_cur))
             except Exception:
                 self.cur = self.shown = b""
@@ -1639,6 +1689,8 @@ class Stream(object):
     def _marker(self, m):
         kind = m.group(1)
         self.markers = True
+        if kind in (b"P", b"C"):
+            self._leave_nested()
         if kind == b"P":
             if self.refresh:
                 try:
@@ -1722,8 +1774,62 @@ class Stream(object):
             if j != -1:
                 head = self._lines(b[:j]) + (self._flush(final=True, close=True) if self.cur else b"")
                 self.state = self.RAW
+                self._leave_nested()
                 return head + b[j:j + len(a)] + self._segment(b[j + len(a):])
+        if self.in_prompt:
+            if time.time() - self.in_time > 3.0:               # nobody typed: this is not an echo
+                self._leave_nested()
+            else:
+                return self._nested_echo(b)
         return self._lines(b)
+
+    # -- a shell inside the shell ----------------------------------------------------------------
+    _PROMPT_END = re.compile(rb"[#$%>] \Z")
+    _PROMPT_LEAD = re.compile(rb"\A(?:\x1b\[\?2004h|[\r\n])+")
+
+    def _leave_nested(self):
+        self.in_prompt = False
+        self.np_raw = self.np_red = self.np_typed = b""
+
+    def _nested_prompt(self):
+        """The unfinished line has been quiet for a moment. If it ends like a prompt, or holds the
+        prompt we already know (a redraw after tab completion), show it once with the same width and
+        keep what follows as typed text. Returns None when it does not look like a prompt."""
+        cur = self.cur
+        if not cur or self.state != self.OUT or len(cur) > 2000:
+            return None
+        i = cur.find(self.np_raw) if self.np_raw else -1
+        if i == -1:
+            if not self._PROMPT_END.search(ANSI_NOISE.sub(b"", cur)):
+                return None
+            lead = self._PROMPT_LEAD.match(cur)
+            i = lead.end() if lead else 0
+            raw, post = cur[i:], b""
+        else:
+            raw, post = self.np_raw, cur[i + len(self.np_raw):]
+        pre = cur[:i]
+        if self.e.in_block or self.e.carry or self.e._bs is not None or self.e._nv:
+            return None
+        red = self.e.redact_prompt(raw, fit=True)
+        self.in_prompt, self.np_raw, self.np_red, self.np_typed = True, raw, red, post
+        self.cur = self.shown = b""
+        return pre + red + post
+
+    def _nested_echo(self, b):
+        """Typing, line editing and redraws on a nested shell's prompt line. Passed through as it
+        arrives (cursor codes and all: they must reach the terminal exactly). Only a redrawn
+        prompt is swapped for its hidden twin, which is as wide as the original."""
+        j = b.find(b"\n")
+        mine, rest = (b, b"") if j == -1 else (b[:j + 1], b[j + 1:])
+        if self.np_raw and self.np_raw in mine:
+            mine = mine.replace(self.np_raw, self.np_red)
+        if j == -1:
+            self.np_typed += b
+            return mine
+        typed = self.np_typed + b[:j]
+        self._leave_nested()
+        self._learn_typed(typed)
+        return mine + self._out(rest)
 
     def _lines(self, b):
         data = self.cur + b

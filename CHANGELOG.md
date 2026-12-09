@@ -8,6 +8,31 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.2.1
+----------------------
+  A shell inside the shell (su -, sudo -i, ssh, docker exec -it ...) no longer draws wrongly
+  - Problem: after `su -` the root shell worked, but its screen showed odd errors: a long command wrapped in the
+    wrong place, history recall (Up arrow) and backspace left stray characters, and a tab completion could repaint
+    the line. Cause: the root shell does not print safeshell's markers, so its prompt and your typing were treated as
+    ONE line of ordinary output. That line was cleaned and redrawn, which removed the cursor codes (ESC[K) the shell
+    needs, and the hostname stand-in <HOST> made the prompt a different width from the one the root shell had
+    measured, so its cursor maths ended up in the wrong column.
+  - The prompt of such a shell is now found by its look (the line stops, quiet, after "# " "$ " "% " or "> ") and
+    shown once, with the colours and window title kept and the hostname hidden. The stand-in is made EXACTLY as wide
+    as the real name: <HOST> followed by dots for a long name (root@<HOST>...........:~#), or a shorter <HO> / <H> /
+    ** for a very short one (srv1, pi).
+  - What you type after that prompt, and every cursor or editing code the shell sends, now reaches the terminal as
+    it arrives and unchanged. A redrawn prompt (tab completion, history recall, a window resize) is swapped for the
+    same hidden twin. What you type is not hidden, as in the main shell; a secret you type is still learned and
+    hidden when it is printed later.
+  - Command output inside the nested shell is filtered line by line, as before.
+  - The main shell's own prompt is unchanged (it is the hooked one; its hostname stand-in is still <HOST>).
+  - New tests/test_nested.py (8 tests: prompt width for long and short names, no erase-and-redraw while typing, wrapped
+    lines and history recall, output still filtered, and the safeshell prompt coming back after `exit`).
+  - Not tested: a real `su -` as an ordinary user with a password, ssh to another machine, tmux, and a terminal other
+    than the pty used by the tests. Known limit: if a redrawn prompt is split across two reads, that redraw shows the
+    real name once.
+
 WHAT CHANGED IN v8.2.0
 ----------------------
   --historyerase now overwrites the old bytes, and can be aimed

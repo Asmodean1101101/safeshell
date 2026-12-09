@@ -154,11 +154,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.2.0.txt. It is this README and
+The easy way is the single file, safeshell-8.2.1.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.2.0.txt
-    sh safeshell-8.2.0.txt
+    less safeshell-8.2.1.txt
+    sh safeshell-8.2.1.txt
 
 Or, from a download of the whole repo:
 
@@ -171,7 +171,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.2.0.txt
+    sha256sum safeshell-8.2.1.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -190,7 +190,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.2.0" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.2.1" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -553,6 +553,11 @@ says what it found.
 My prompt still shows the real hostname inside safeshell
   A prompt theme or PROMPT_COMMAND is changing the prompt after your startup
   file runs. Use the default prompt while streaming.
+
+The screen looks wrong after su - / sudo -i / ssh (fixed in 8.2.1)
+  Update to 8.2.1. Before it, the prompt of the inner shell was redrawn with a different width, so wrapped
+  lines, Up-arrow and backspace landed in the wrong place. If it still looks wrong, type `reset` or press
+  Ctrl-L, and tell us your terminal and the shell you switched to (safeshell --doctor).
 
 My username still shows
   That is deliberate at levels 1 and 2. Choose level 3 or 4.

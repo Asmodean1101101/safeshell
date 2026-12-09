@@ -47,6 +47,9 @@ KNOWN LIMITS
   - A bare domain (allegro.pl) is not hidden at level 4 without http:// or www.
   - `password=changeme` is hidden on purpose.
   - fish and other shells: output is filtered, the prompt and typing are rougher.
+  - A shell inside the shell (su -, sudo -i, ssh): its output is filtered, but what you type at its prompt shows as
+    typed, and its prompt is recognised by its look (it ends in "# ", "$ ", "% " or "> "). A prompt that ends
+    some other way is treated as ordinary output.
   - Memory: the number table behind --aliases holds keyed digests, and the process is not dumpable and writes
     no core file (Linux), so another process of your own user cannot read the filter's memory. Root still can,
     and the filter keeps recent secret values in plain text to find them again. The shell underneath is not
