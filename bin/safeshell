@@ -1497,8 +1497,9 @@ class Engine(object):
         """A prompt that is not ours (a nested `su -` shell) was measured by ITS readline: it
         believes the prompt is as wide as the real text. If our stand-in (<HOST>) is a different
         width, every wrapped line, history recall and backspace in that shell lands in the wrong
-        column. So make the visible width equal again: pad after a stand-in with dots, or shorten
-        a stand-in (<HOST> -> <HO> -> <H> -> *)."""
+        column. So make the visible width equal again: a stand-in that is too short is padded with dots
+        (<HOST> becomes <HOSTNAME> when there is room), and one that is too long is shortened
+        (<HOST> -> <HO> -> <H> -> *)."""
         d = sum(self._vwidth(x) for x in plain_in) - sum(self._vwidth(x) for x in plain_out)
         if d == 0:
             return plain_out
@@ -1507,6 +1508,8 @@ class Engine(object):
             for m in self._PH_RX.finditer(seg):
                 ph = m.group(0)
                 if d > 0:
+                    if ph == b"<HOST>" and d >= 4:                # room for the longer word: say HOSTNAME
+                        ph, d = b"<HOSTNAME>", d - 4
                     rep = ph + b"." * d
                 elif len(ph) + d >= 1:
                     t = len(ph) + d
@@ -1616,12 +1619,13 @@ class Stream(object):
         self.refresh = None       # called at every new prompt: picks up settings you just changed
         # A shell inside the shell (su -, sudo -i, ssh, docker exec -it ...) does not print our markers.
         # Its prompt is found by its look (it stops, quiet, on "# " or "$ " ...), shown once with the
-        # hostname hidden but the SAME WIDTH, and what you type after it is passed through untouched.
+        # hostname hidden at the SAME WIDTH, and what you type after it is passed through untouched.
         self.in_prompt = False    # the line on screen is a nested shell's prompt plus what you type
         self.np_raw = b""         # that prompt as the shell wrote it (to find it again when it redraws)
         self.np_red = b""         # ... and as shown
         self.np_typed = b""
         self.in_time = 0.0
+        self.last_data = 0.0      # when bytes last came from the shell
 
     # -- public ---------------------------------------------------------------
     def note_input(self, data):
@@ -1632,6 +1636,7 @@ class Stream(object):
         return bool(self.cur) and self.state == self.OUT
 
     def feed(self, data):
+        self.last_data = time.time()
         try:
             out = self._feed(data)
         except Exception:
@@ -1652,6 +1657,12 @@ class Stream(object):
                     self.last_emit = now
                     return out
                 out = self._flush(final=(self.cur == self._flushed_cur))
+                if (not out and self.markers and self.cur and now - self.last_data >= 0.5
+                        and (self.e.in_block or self.e.carry or self.e._bs is not None or self.e._nv)):
+                    # held back (waiting for a value after "Password:" or a key block) but nothing more is
+                    # coming: the program is waiting for YOU. Show the line, fully filtered, rather than hang.
+                    self.e.reset_block()
+                    out = self._flush(final=True, close=True)
             except Exception:
                 self.cur = self.shown = b""
                 out = b"[safeshell: internal error, output withheld]\r\n"
@@ -1784,8 +1795,10 @@ class Stream(object):
         return self._lines(b)
 
     # -- a shell inside the shell ----------------------------------------------------------------
-    _PROMPT_END = re.compile(rb"[#$%>] \Z")
+    _PROMPT_END = re.compile("(?:[#$%>][ \u00a0]+|[\u276f\u00bb\u279c\u03bb\u2192\u25b6][ \u00a0]*)\\Z")
     _PROMPT_LEAD = re.compile(rb"\A(?:\x1b\[\?2004h|[\r\n])+")
+
+    _ESC2 = re.compile(rb"\x1b[()*+][0-~]|\x1b[=>78cDEHMNOZ\\]")
 
     def _leave_nested(self):
         self.in_prompt = False
@@ -1800,7 +1813,9 @@ class Stream(object):
             return None
         i = cur.find(self.np_raw) if self.np_raw else -1
         if i == -1:
-            if not self._PROMPT_END.search(ANSI_NOISE.sub(b"", cur)):
+            plain = b"".join(self.e._SPLIT_ANSI.split(cur)[0::2])        # drop every colour/cursor/title/paste code
+            plain = self._ESC2.sub(b"", plain)                          # and ESC = / ESC > / ESC ( B  (zsh, tput)
+            if not self._PROMPT_END.search(plain.decode("utf-8", "ignore")):
                 return None
             lead = self._PROMPT_LEAD.match(cur)
             i = lead.end() if lead else 0
@@ -1808,8 +1823,7 @@ class Stream(object):
         else:
             raw, post = self.np_raw, cur[i + len(self.np_raw):]
         pre = cur[:i]
-        if self.e.in_block or self.e.carry or self.e._bs is not None or self.e._nv:
-            return None
+        self.e.reset_block()          # "Password:" on the line above must not hold the shell's first prompt back
         red = self.e.redact_prompt(raw, fit=True)
         self.in_prompt, self.np_raw, self.np_red, self.np_typed = True, raw, red, post
         self.cur = self.shown = b""

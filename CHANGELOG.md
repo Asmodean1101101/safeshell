@@ -19,15 +19,22 @@ WHAT CHANGED IN v8.2.1
     measured, so its cursor maths ended up in the wrong column.
   - The prompt of such a shell is now found by its look (the line stops, quiet, after "# " "$ " "% " or "> ") and
     shown once, with the colours and window title kept and the hostname hidden. The stand-in is made EXACTLY as wide
-    as the real name: <HOST> followed by dots for a long name (root@<HOST>...........:~#), or a shorter <HO> / <H> /
-    ** for a very short one (srv1, pi).
+    as the real name, in this inner prompt only (your main prompt and all output still say <HOST>): <HOSTNAME> followed by
+    dots for a name of 10 or more characters (root@<HOSTNAME>.......:~#), <HOST> plus dots for 6 to 9, or a shorter
+    <HO> / <H> / ** for a very short one (srv1, pi). The dots show the length of the real name.
   - What you type after that prompt, and every cursor or editing code the shell sends, now reaches the terminal as
     it arrives and unchanged. A redrawn prompt (tab completion, history recall, a window resize) is swapped for the
     same hidden twin. What you type is not hidden, as in the main shell; a secret you type is still learned and
     hidden when it is printed later.
   - Command output inside the nested shell is filtered line by line, as before.
   - The main shell's own prompt is unchanged (it is the hooked one; its hostname stand-in is still <HOST>).
-  - New tests/test_nested.py (8 tests: prompt width for long and short names, no erase-and-redraw while typing, wrapped
+  - A Password: line before the new shell (su -) no longer holds that shell's first prompt back until you press a key.
+  - The prompt is found even when the shell prints codes after it (zsh prints ESC[?2004h there) and for prompts ending
+    in a glyph such as the heavy right angle quote or lambda.
+  - zsh prints ESC = and ESC > around its prompt; those no longer stop the prompt being recognised.
+  - Safety net: a line held back after a Password: label that has been quiet for half a second is shown (fully
+    filtered) instead of waiting for a keypress.
+  - New tests/test_nested.py (12 tests: prompt width for long and short names, no erase-and-redraw while typing, wrapped
     lines and history recall, output still filtered, and the safeshell prompt coming back after `exit`).
   - Not tested: a real `su -` as an ordinary user with a password, ssh to another machine, tmux, and a terminal other
     than the pty used by the tests. Known limit: if a redrawn prompt is split across two reads, that redraw shows the

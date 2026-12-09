@@ -33,8 +33,14 @@ class FitTests(unittest.TestCase):
         self.assertIn(b"\x1b[01;32m", out)                 # colours stay
         return out
 
-    def test_long_name_is_padded(self):
-        self.assertIn(b"<HOST>", self.check("ubuntu-workstation-lenovo"))
+    def test_long_name_says_hostname_and_is_padded(self):
+        out = self.check("ubuntu-workstation-lenovo")
+        self.assertIn(b"<HOSTNAME>", out)
+
+    def test_medium_name_keeps_host_and_is_padded(self):
+        out = self.check("labbox-77")
+        self.assertIn(b"<HOST>", out)
+        self.assertNotIn(b"<HOSTNAME>", out)
 
     def test_short_name_is_shortened(self):
         self.check("srv1")
@@ -92,6 +98,53 @@ class NestedShellTests(unittest.TestCase):
         self.assertIn("[ss:2]", t.split("exit")[-1])
         out = self.s.output_of("echo password=Zq7mXr2vLk9 ok")
         self.assertEqual(out, "password=<REDACTED> ok")
+
+
+@unittest.skipUnless(have("/bin/bash"), "bash not installed")
+class PasswordThenShellTests(unittest.TestCase):
+    def test_the_first_prompt_after_a_password_prompt_is_not_held_back(self):
+        """su - asks "Password:", and the new shell's prompt must show at once, not wait for a key."""
+        s = Session("/bin/bash", extra_env={"HOSTNAME": "labbox-77"})
+        self.addCleanup(s.close)
+        s.send("bash -c 'printf \"Password: \"; read -rs x; echo; PS1=\"root@labbox-77:~# \" exec bash --norc -i'\n", 1.0)
+        pos = s.mark()
+        s.send("hunter2\n", 1.5)                          # nothing else typed
+        shown = s.since(pos)
+        self.assertIn("root@<HOST>", shown)
+        self.assertNotIn("labbox-77", shown)
+        self.assertNotIn("hunter2", shown)
+
+
+@unittest.skipUnless(have("/bin/bash"), "bash not installed")
+class PromptEndingTests(unittest.TestCase):
+    def test_codes_after_the_prompt_do_not_hide_it_from_us(self):
+        """zsh prints ESC[?2004h (bracketed paste) AFTER the prompt text. The prompt must still be recognised."""
+        s = Session("/bin/bash", extra_env={"HOSTNAME": "labbox-77"})
+        self.addCleanup(s.close)
+        s.send("env -i TERM=xterm HOME=/tmp PS1='root@labbox-77:~# \\[\\e[?2004h\\]' /bin/bash --norc --noprofile -i\n", 1.5)
+        last = CSI.sub(b"", s.raw.split(b"--noprofile -i\r\n", 1)[1]).decode().replace("\r", "").split("\n")[-1]
+        self.assertEqual(len(last), len("root@labbox-77:~# "), repr(last))      # same width: it went through the fitting path
+        self.assertIn("<HOST>", last)
+
+
+@unittest.skipUnless(have("/bin/bash"), "bash not installed")
+class NeverHangTests(unittest.TestCase):
+    def go(self, tail_cmd):
+        s = Session("/bin/bash", extra_env={"HOSTNAME": "labbox-77"})
+        self.addCleanup(s.close)
+        s.send("bash -c 'printf \"Password: \"; read -rs x; echo; %s'\n" % tail_cmd, 1.0)
+        pos = s.mark()
+        s.send("hunter2\n", 1.5)
+        return s.since(pos)
+
+    def test_zsh_escape_equals_after_the_prompt(self):
+        shown = self.go('PS1=\"root@labbox-77:~# \\[\\e[?1h\\e=\\]\" exec bash --norc -i')
+        self.assertIn("root@<HOST>", shown)
+
+    def test_a_prompt_we_do_not_recognise_still_shows_after_a_password(self):
+        shown = self.go('printf \"what now? \"; sleep 20')
+        self.assertIn("what now?", shown)
+
 
 
 if __name__ == "__main__":
