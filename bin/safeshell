@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.2.1"
+VERSION = "8.2.2"
 
 # =============================================================================
 # Levels
@@ -2039,6 +2039,57 @@ def _pick_shell():
     return sh
 
 
+_SESSION_FILES = ("bin", "bashrc", ".zshrc", ".zshenv", ".zsh_history")
+
+
+def _lock_dir(path):
+    """Take the lock a running session holds on its temp folder. Returns the open fd, or None if
+    someone else holds it (or it cannot be opened). The lock goes away when the process does."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def shred_dir(path):
+    """Overwrite every file in a session folder (random bytes, then zeros), then delete the folder.
+    Symlinks are removed, never followed. Best effort: see the limits under --historyerase."""
+    for root, _, files in os.walk(path):
+        for name in files:
+            f = os.path.join(root, name)
+            try:
+                st = os.lstat(f)
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                    _scrub_replace(f, 0, st.st_size)
+            except OSError:
+                pass                                      # still deleted below
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def remove_stale_sessions():
+    """Shred temp folders left by earlier sessions that did not get to clean up (closed window,
+    kill -9, power cut). Only folders that are yours, look like ours and that no session has locked."""
+    for path in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), "safeshell.*")):
+        fd = _lock_dir(path)
+        if fd is None:
+            continue
+        try:
+            names = os.listdir(path)
+            ours = "bin" in names and all(n in _SESSION_FILES or n.startswith(".zcompdump") for n in names)
+            if ours and os.fstat(fd).st_uid == os.getuid():
+                shred_dir(path)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+
+
 def run_session():
     if _inside():
         sys.stderr.write("safeshell: you are already inside safeshell. Type `exit` to leave it.\n")
@@ -2048,8 +2099,10 @@ def run_session():
     stream = Stream(eng)
     shell = _pick_shell()
     base = os.path.basename(shell)
+    remove_stale_sessions()
     tmp = tempfile.mkdtemp(prefix="safeshell.")
     os.chmod(tmp, 0o700)
+    _lock_dir(tmp)                                        # held until this process ends
     env = dict(os.environ)
     zdot = env.get("ZDOTDIR") or os.path.expanduser("~")
     env.update({"SAFESHELL": "1", "SAFESHELL_NONCE": nonce, "SAFESHELL_LEVEL": str(rank(eng.level)),
@@ -2176,27 +2229,43 @@ def run_session():
                     break
                 out = stream.feed(data)
                 if out:
-                    _write_all(1, out)
+                    try:
+                        _write_all(1, out)
+                    except OSError:
+                        break
             out = stream.maybe_flush()
             if out:
-                _write_all(1, out)
+                try:
+                    _write_all(1, out)
+                except OSError:
+                    break
             now = time.time()
             if now - last_check >= 1.0:                    # pick up a changed level or names without restarting
                 last_check = now
                 refresh()
     finally:
-        out = stream.finish()
-        if out:
-            _write_all(1, out)
+        # After a window is closed the terminal is gone and writing to it fails. That must not stop the cleanup.
+        try:
+            out = stream.finish()
+            if out:
+                _write_all(1, out)
+        except OSError:
+            pass
         if old_attrs is not None:
-            termios.tcsetattr(0, termios.TCSADRAIN, old_attrs)
+            try:
+                termios.tcsetattr(0, termios.TCSADRAIN, old_attrs)
+            except (termios.error, OSError):
+                pass
         try:
             _, st = os.waitpid(pid, 0)
             status = os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1
         except (ChildProcessError, OSError):
             status = 0
-        shutil.rmtree(tmp, ignore_errors=True)
-    _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n")
+        shred_dir(tmp)
+    try:
+        _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n")
+    except OSError:
+        pass
     return status
 
 

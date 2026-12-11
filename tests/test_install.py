@@ -35,7 +35,7 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(os.access(prog, os.X_OK))
         self.assertTrue(os.path.islink(os.path.join(self.bin, "unredact")))
         v = subprocess.run([prog, "--version"], stdout=subprocess.PIPE, env=dict(os.environ, HOME=self.home))
-        self.assertIn(b"8.2.1", v.stdout)
+        self.assertIn(b"8.2.2", v.stdout)
         self.assertEqual(oct(os.stat(os.path.join(self.home, ".config", "safeshell")).st_mode & 0o777), "0o700")
         r = sh_run(self.SHELL, INSTALL, self.home, "--uninstall")
         self.assertEqual(r.returncode, 0, r.stdout.decode())
@@ -73,9 +73,9 @@ class InstallTests(unittest.TestCase):
 
     def test_the_version_shown_is_the_version_installed(self):
         r = sh_run(self.SHELL, INSTALL, self.home)
-        self.assertIn(b"Installing safeshell 8.2.1", r.stdout)
+        self.assertIn(b"Installing safeshell 8.2.2", r.stdout)
         r = sh_run(self.SHELL, INSTALL, self.home)
-        self.assertIn(b"Installing safeshell 8.2.1", r.stdout)            # same version again: not "Upgrading"
+        self.assertIn(b"Installing safeshell 8.2.2", r.stdout)            # same version again: not "Upgrading"
         self.assertNotIn(b"8.1.2", r.stdout)
         self.assertNotIn(b"Upgrading", r.stdout)
 
@@ -85,9 +85,9 @@ class InstallTests(unittest.TestCase):
         with open(prog) as f:
             body = f.read()
         with open(prog, "w") as f:
-            f.write(body.replace('VERSION = "8.2.1"', 'VERSION = "8.0.0"', 1))
+            f.write(body.replace('VERSION = "8.2.2"', 'VERSION = "8.0.0"', 1))
         r = sh_run(self.SHELL, INSTALL, self.home)
-        self.assertIn(b"Upgrading safeshell 8.0.0 -> 8.2.1", r.stdout)
+        self.assertIn(b"Upgrading safeshell 8.0.0 -> 8.2.2", r.stdout)
 
     def test_our_own_path_block_is_not_replaced_or_backed_up_again(self):
         rc = os.path.join(self.home, ".bashrc")

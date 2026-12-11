@@ -8,6 +8,14 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.2.2
+----------------------
+  - Closing the window now shreds the session's temp folder. Writing to the closed terminal used to fail and
+    skip that step.
+  - Starting safeshell shreds (overwrites, then deletes) temp folders left by earlier sessions. Folders of open sessions are locked and kept.
+    A session still running the OLD program has no lock, so its folder is removed too.
+  - Shell history is not touched by either change.
+
 WHAT CHANGED IN v8.2.1
 ----------------------
   A shell inside the shell (su -, sudo -i, ssh, docker exec -it ...) no longer draws wrongly
