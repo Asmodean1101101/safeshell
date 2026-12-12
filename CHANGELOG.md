@@ -8,6 +8,25 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.2.4
+----------------------
+  A shell was left running when safeshell could not write its output
+  - Problem: if the output of safeshell stopped being read (for example `safeshell | head -n 1`, or a broken
+    connection), safeshell waited forever for the shell inside it, which stayed alive with its folder and
+    anything you had typed.
+  - Now, whenever safeshell leaves for any reason other than the shell ending by itself, it tells the shell to
+    hang up, waits two seconds, and forces it to end. Then it shreds its temp folder.
+
+WHAT CHANGED IN v8.2.3
+----------------------
+  Backspace seemed to delete text when a command line wrapped
+  - Problem: when the prompt plus what you typed ran past the right edge of the window, backspace (and history
+    recall) redrew the wrong rows and parts of the prompt and your input vanished from the screen.
+  - Cause: bash measures its prompt with your real hostname, but safeshell shows <HOST>, which has a different
+    width. Since v8.2.1 this was corrected for a shell inside the shell only, not for the main prompt.
+  - Now the main prompt is also kept at the width of the real one (a short hostname shows as ** or <H>, a long one
+    as <HOST> followed by dots).
+
 WHAT CHANGED IN v8.2.2
 ----------------------
   - Closing the window now shreds the session's temp folder. Writing to the closed terminal used to fail and

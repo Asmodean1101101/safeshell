@@ -568,5 +568,8 @@ class InsideARealShell(unittest.TestCase):
         self.assertEqual(s.output_of("echo again pw=Zq7mXr2vLk9 ip 203.0.114.5"), "again pw=<REDACTED-1> ip <IP-1>")
         s.send("\n", 0.5)
         screen = s.text()
-        self.assertIn("<HOST>", screen)                    # the prompt shows the current host, never numbered
+        import socket
+        # the prompt shows a stand-in for the host at the real host's width (<HOST>, <HO>, ** or <HOST>...), never numbered
+        self.assertNotIn(socket.gethostname(), screen)
+        self.assertRegex(screen, r"\[ss:2\] \S+@(<HOST>\.*|<[A-Z]+>|\*+)")
         self.assertNotIn("<HOST-", screen)

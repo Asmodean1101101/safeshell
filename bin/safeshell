@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.2.2"
+VERSION = "8.2.4"
 
 # =============================================================================
 # Levels
@@ -1713,7 +1713,7 @@ class Stream(object):
             self.state, self.prompt, self.typed = self.PROMPT, b"", b""
             return out
         if kind == b"E":
-            out = self.e.redact_prompt(self.prompt)
+            out = self.e.redact_prompt(self.prompt, fit=True)
             self.state, self.prompt = self.INPUT, b""
             return out
         if kind == b"C":
@@ -2090,6 +2090,33 @@ def remove_stale_sessions():
             os.close(fd)
 
 
+def _reap(pid, hurry):
+    """Wait for the shell to end and return its exit status. When we are leaving for any reason other than the
+    shell ending by itself (the window closed, the output pipe broke, an error), the shell may still be alive and
+    nobody feeds it: tell it to hang up, and force it after 2 seconds, so no shell and no secrets are left running."""
+    if hurry:
+        try:
+            os.kill(pid, signal.SIGHUP)
+        except OSError:
+            pass
+    end = time.time() + 2.0
+    while True:
+        try:
+            done, st = os.waitpid(pid, os.WNOHANG if hurry else 0)
+        except (ChildProcessError, OSError):
+            return 0
+        if done:
+            return os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1
+        if hurry and time.time() > end:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+            hurry = False                                 # it cannot ignore that: wait for it normally
+        else:
+            time.sleep(0.05)
+
+
 def run_session():
     if _inside():
         sys.stderr.write("safeshell: you are already inside safeshell. Type `exit` to leave it.\n")
@@ -2193,6 +2220,7 @@ def run_session():
             state["stamp"] = cur
             stream.e = build_engine(nonce, old=stream.e)
     stream.refresh = refresh
+    clean = False                                         # True once the shell itself has ended
     try:
         while True:
             if resize[0] and is_tty:
@@ -2226,6 +2254,7 @@ def run_session():
                 except OSError:
                     data = b""
                 if not data:
+                    clean = True
                     break
                 out = stream.feed(data)
                 if out:
@@ -2256,11 +2285,7 @@ def run_session():
                 termios.tcsetattr(0, termios.TCSADRAIN, old_attrs)
             except (termios.error, OSError):
                 pass
-        try:
-            _, st = os.waitpid(pid, 0)
-            status = os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1
-        except (ChildProcessError, OSError):
-            status = 0
+        status = _reap(pid, hurry=not clean)
         shred_dir(tmp)
     try:
         _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n")

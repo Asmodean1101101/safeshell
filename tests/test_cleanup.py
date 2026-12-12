@@ -1,7 +1,9 @@
 """Tests for removing temp folders left by earlier sessions (no terminal needed)."""
 import os
 import shutil
+import signal
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -58,6 +60,26 @@ class RemoveStaleSessions(unittest.TestCase):
         ss.remove_stale_sessions()
         self.assertTrue(os.path.exists(a))
         self.assertTrue(os.path.exists(b))
+
+
+class ReapTheShell(unittest.TestCase):
+    def test_a_shell_nobody_feeds_is_hung_up_and_then_forced(self):
+        pid = os.fork()
+        if pid == 0:
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)       # a shell that ignores the hang-up
+            time.sleep(60)
+            os._exit(0)
+        t = time.time()
+        ss._reap(pid, True)
+        self.assertLess(time.time() - t, 6)
+        with self.assertRaises(ChildProcessError):             # already reaped: it is gone
+            os.waitpid(pid, 0)
+
+    def test_a_shell_that_ended_by_itself_gives_its_exit_status(self):
+        pid = os.fork()
+        if pid == 0:
+            os._exit(7)
+        self.assertEqual(ss._reap(pid, False), 7)
 
 
 if __name__ == "__main__":

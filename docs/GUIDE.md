@@ -154,11 +154,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.2.2.txt. It is this README and
+The easy way is the single file, safeshell-8.2.4.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.2.2.txt
-    sh safeshell-8.2.2.txt
+    less safeshell-8.2.4.txt
+    sh safeshell-8.2.4.txt
 
 Or, from a download of the whole repo:
 
@@ -171,7 +171,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.2.2.txt
+    sha256sum safeshell-8.2.4.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -190,7 +190,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.2.2" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.2.4" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
