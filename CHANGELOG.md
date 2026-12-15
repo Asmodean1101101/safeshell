@@ -8,6 +8,30 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.2.5
+----------------------
+  Rev. 2026-12-15 - output could vanish with no message at all
+  - Problem: while running disk tools (wipefs, blkid -p, parted, cryptsetup luksFormat) inside safeshell, a
+    person saw the command they typed, then the next prompt, and nothing in between. No output, no stand-in,
+    no notice. The commands had worked (the output was there if you ran them into a file).
+  - Cause that was found and reproduced: if a "prompt starts" marker arrived without its matching "prompt
+    ends" marker, safeshell treated everything after it as the prompt, and threw it away when the next
+    prompt or command began. Why that happened on that laptop is not proven (it could not be reproduced with
+    plain bash, Fedora-style prompts, bash-preexec, pasted lines or sudo in the test machine).
+  - Fixed, three ways:
+    1. Text held as "the prompt" is now shown (filtered like any output) when the command starts, when the
+       next prompt starts, when the shell ends, or after 0.8 seconds of quiet. It is never dropped.
+    2. Half of a marker that never finished is shown as ordinary text after 0.5 seconds, not held forever.
+    3. Safety net: if a command printed visible text and none of it was shown, safeshell now says so:
+       "[safeshell: this command printed N characters that were not shown. Nothing was lost on disk; run it
+       again, or with | unredact.]". A command that printed nothing, or only control codes, says nothing.
+  - New, off by default: SAFESHELL_DEBUG=/path/to/file writes one line per marker and decision (state and
+    character counts, never the text itself; file mode 0600). To find a cause the next time it happens.
+  - Tests: tests/test_swallow.py (24 tests: broken markers cut at random places with random pauses, and a
+    real shell in a pseudo-terminal with stand-ins for sudo, blkid, wipefs, parted, fdisk and cryptsetup).
+    The stream-level ones fail on 8.2.4 and pass now. The whole suite (261 tests) passes.
+  - Not tested: other operating systems, other shells than bash, or the user's own laptop.
+
 WHAT CHANGED IN v8.2.4
 ----------------------
   Rev. 2026-12-14 - packaging and documentation fixes only. The program (bin/safeshell) is unchanged.

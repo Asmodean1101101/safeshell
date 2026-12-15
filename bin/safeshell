@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.2.4"
+VERSION = "8.2.5"
 
 # =============================================================================
 # Levels
@@ -1598,6 +1598,33 @@ ALT_OFF = (b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l")
 _EOL = re.compile(rb"\r\n|\n|\r(?!\Z)")
 _TRAIL = re.compile(rb"\S+\Z")
 ERASE_LINE = b"\r\x1b[2K"
+_VIS_STRIP = re.compile(rb"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-~]|\x1b[=>78cDEHMNOZ\\]|[\x00-\x20\x7f]")
+
+
+def _vis(b):
+    """How many visible characters are in this chunk (control codes and spaces do not count)."""
+    return len(_VIS_STRIP.sub(b"", b))
+
+
+def _debug_log():
+    """SAFESHELL_DEBUG=/some/file writes one line per marker and decision (state, counts, never the text
+    itself), so a case where output went missing can be looked at afterwards. Off unless you ask."""
+    path = os.environ.get("SAFESHELL_DEBUG", "")
+    if not path:
+        return None
+    try:
+        fd = os.open(os.path.expanduser(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    except OSError:
+        return None
+    t0 = time.time()
+
+    def log(event, state, n, seen, shown):
+        try:
+            os.write(fd, ("%8.3f %-14s state=%-6s n=%d printed=%d shown=%d\n"
+                          % (time.time() - t0, event, state, n, seen, shown)).encode())
+        except OSError:
+            pass
+    return log
 
 
 class Stream(object):
@@ -1626,6 +1653,14 @@ class Stream(object):
         self.np_typed = b""
         self.in_time = 0.0
         self.last_data = 0.0      # when bytes last came from the shell
+        # Nothing a command prints may vanish without a word (v8.2.5). We count what a command printed and
+        # what was shown; if text went in and none came out, say so (see _check_silent).
+        self.cmd_active = False   # between the "command starts" marker and the next prompt
+        self.tot_in = 0           # visible characters that reached the filter
+        self.tot_out = 0          # visible characters shown on screen
+        self.c_in = self.c_out = 0
+        self.prompt_since = 0.0   # when the text now held as "the prompt" began
+        self.dbg = _debug_log()
 
     # -- public ---------------------------------------------------------------
     def note_input(self, data):
@@ -1649,6 +1684,24 @@ class Stream(object):
 
     def maybe_flush(self, now=None):
         now = now or time.time()
+        out = self._maybe_flush(now)
+        return self._counted(out) if out else out
+
+    def _maybe_flush(self, now):
+        pre = b""
+        # A "prompt" whose end marker never came is not a prompt. A real prompt is written in one go, so
+        # if the line has gone quiet, what we are holding was program output: show it (filtered).
+        if self.state == self.PROMPT and self.prompt and now - self.last_data >= 0.8:
+            self._dbg("prompt-timeout", len(self.prompt))
+            pre = self._release_prompt()
+        # Half a marker that never got completed is ordinary text. Do not hold it back forever.
+        if self.tail and now - self.last_data >= 0.5:
+            data, self.tail = self.tail, b""
+            self._dbg("tail-released", len(data))
+            pre += self._segment(data)
+        return pre + self._flush_pending(now)
+
+    def _flush_pending(self, now):
         if self.pending() and now - self.last_emit >= self.flush_after:
             try:
                 out = self._nested_prompt() if self.markers else None
@@ -1673,7 +1726,11 @@ class Stream(object):
 
     def finish(self):
         """The shell ended: show whatever is left."""
-        out = self._flush(final=True, close=True) if self.cur else b""
+        out = b""
+        if self.tail:                                   # half a marker that never finished: it was text
+            data, self.tail = self.tail, b""
+            out += self._segment(data)
+        out += self._flush(final=True, close=True) if self.cur else b""
         if self.state == self.PROMPT and self.prompt:
             out += self.e.redact_prompt(self.prompt)
             self.prompt = b""
@@ -1691,15 +1748,52 @@ class Stream(object):
                 self.tail, data = frag, data[:i]
         out, pos = [], 0
         for m in MARKER_RX.finditer(data):
-            out.append(self._segment(data[pos:m.start()]))
-            out.append(self._marker(m))
+            out.append(self._counted(self._segment(data[pos:m.start()])))
+            out.append(self._counted(self._marker(m)))
             pos = m.end()
-        out.append(self._segment(data[pos:]))
+        out.append(self._counted(self._segment(data[pos:])))
         return b"".join(out)
+
+    # -- nothing may vanish silently (v8.2.5) -----------------------------------------------------
+    def _dbg(self, event, n=0):
+        if self.dbg:
+            self.dbg(event, self.state, n, self.tot_in - self.c_in, self.tot_out - self.c_out)
+
+    def _counted(self, b):
+        if b:
+            self.tot_out += _vis(b)
+        return b
+
+    def _release_prompt(self):
+        """Text was being held as 'the prompt' but its end marker never came. A prompt is written in one go,
+        so this was output. Put it through the filter and show it, instead of throwing it away."""
+        if self.state != self.PROMPT or not self.prompt:
+            return b""
+        text, self.prompt, self.state = self.prompt, b"", self.OUT
+        out = self._out(text)
+        if self.cur:
+            out += self._flush(final=True, close=True)
+        return out
+
+    def _check_silent(self, extra=b""):
+        """The command is over. If it printed visible text and none of it (nor any stand-in) was shown,
+        say so, rather than leave a blank that looks like 'no output'."""
+        if not self.cmd_active:
+            return b""
+        self.cmd_active = False
+        printed = self.tot_in - self.c_in
+        shown = self.tot_out - self.c_out + _vis(extra)
+        if printed > 0 and shown == 0:
+            self.e.stats["withheld"] += 1
+            self._dbg("silent-loss", printed)
+            return ("[safeshell: this command printed %d characters that were not shown. "
+                    "Nothing was lost on disk; run it again, or with | unredact.]\r\n" % printed).encode()
+        return b""
 
     def _marker(self, m):
         kind = m.group(1)
         self.markers = True
+        self._dbg("marker-" + kind.decode("ascii", "replace"))
         if kind in (b"P", b"C"):
             self._leave_nested()
         if kind == b"P":
@@ -1709,17 +1803,25 @@ class Stream(object):
                 except Exception:
                     pass
             out = self._flush(final=True, close=True) if self.cur else b""
+            out += self._release_prompt()            # a "prompt" that never ended: show it, do not drop it
+            if self.cur:
+                out += self._flush(final=True, close=True)
+            out += self._check_silent(out)
             self.e.reset_block()
             self.state, self.prompt, self.typed = self.PROMPT, b"", b""
+            self.prompt_since = time.time()
             return out
         if kind == b"E":
             out = self.e.redact_prompt(self.prompt, fit=True)
             self.state, self.prompt = self.INPUT, b""
             return out
         if kind == b"C":
+            out = self._release_prompt()             # the command started: whatever was held was not a prompt
             self.e.reset_block()
             self.state = self.OUT
-            return b""
+            self.cmd_active = True
+            self.c_in, self.c_out = self.tot_in, self.tot_out + _vis(out)
+            return out
         if kind == b"S":
             try:
                 self.e.add_secret(base64.b64decode(m.group(2) or b""))
@@ -1778,6 +1880,8 @@ class Stream(object):
     def _out(self, b):
         if not b:
             return b""
+        if self.cmd_active:
+            self.tot_in += _vis(b)
         if not self.markers and self.last_in and b == self.last_in:
             return b                                     # echo of your own typing (shells without markers)
         for a in ALT_ON:                                  # full-screen program: not filtered, see SECURITY.md
