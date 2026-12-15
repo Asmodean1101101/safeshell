@@ -27,7 +27,8 @@ WHAT CHANGED IN v8.2.5
        again, or with | unredact.]". A command that printed nothing, or only control codes, says nothing.
   - New, off by default: SAFESHELL_DEBUG=/path/to/file writes one line per marker and decision (state and
     character counts, never the text itself; file mode 0600). To find a cause the next time it happens.
-  - Tests: tests/test_swallow.py (24 tests: broken markers cut at random places with random pauses, and a
+  - Also: `safeshell --filter | head` no longer prints a Python "Broken pipe" message.
+  - Tests: tests/test_swallow.py (25 tests: broken markers cut at random places with random pauses, and a
     real shell in a pseudo-terminal with stand-ins for sudo, blkid, wipefs, parted, fdisk and cryptsetup).
     The stream-level ones fail on 8.2.4 and pass now. The whole suite (261 tests) passes.
   - Not tested: other operating systems, other shells than bash, or the user's own laptop.

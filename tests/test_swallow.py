@@ -355,5 +355,18 @@ class RealTerminal(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
 
 
+class FilterPipe(unittest.TestCase):
+    def test_filter_piped_to_head_is_quiet(self):
+        """`safeshell --filter | head -n 1` must not print a Python 'Broken pipe' message."""
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        exe = os.path.join(os.path.dirname(here), "bin", "safeshell")
+        home = tempfile.mkdtemp(prefix="swpipe.")
+        r = subprocess.run("seq 1 400000 | python3 -I %s --filter | head -n 1" % exe, shell=True,
+                           capture_output=True, env=dict(os.environ, HOME=home), timeout=120)
+        self.assertEqual(r.stdout.strip(), b"1")
+        self.assertNotIn(b"BrokenPipe", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

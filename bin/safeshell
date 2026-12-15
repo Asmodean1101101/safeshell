@@ -3616,9 +3616,15 @@ def cmd_filter(args):
     e = build_engine(None, level=lvl)
     out = getattr(sys.stdout, "buffer", sys.stdout)
     inp = getattr(sys.stdin, "buffer", sys.stdin)
-    for line in iter(inp.readline, b""):
-        out.write(e.redact_line(line))
-        out.flush()
+    try:
+        for line in iter(inp.readline, b""):
+            out.write(e.redact_line(line))
+            out.flush()
+    except BrokenPipeError:                      # `safeshell --filter | head`: the reader left; that is fine
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except OSError:
+            pass
     return 0
 
 

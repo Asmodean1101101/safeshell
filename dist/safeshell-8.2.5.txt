@@ -11,7 +11,7 @@
   It installs one program into ~/.local/bin and changes nothing else, except that
   an old v7 block in ~/.bashrc is replaced (after a backup). Nothing is sent anywhere.
   The program is inside this file; its checksum is checked before anything is installed:
-    safeshell  sha256 4b418c7c46a36cd78633e0edb5f139c03bff8678215de50b708b042a1cda9f4a
+    safeshell  sha256 fb41aecd27801c69cfa45ce9f9ce020ce29b11e5262eb7cb0f9aba814f516e10
     install.sh sha256 cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
 ================================================================================
 ================================================================================
@@ -102,7 +102,7 @@ safeshell_install() (
   SS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/safeshell-install.XXXXXX")
   cleanup() { rm -f "$SS_TMP/safeshell" "$SS_TMP/install.sh"; rmdir "$SS_TMP" 2>/dev/null || true; }
   trap cleanup EXIT HUP INT TERM
-  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_3A4C71A016'
+  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_E5958E684F'
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: MIT
@@ -3721,9 +3721,15 @@ def cmd_filter(args):
     e = build_engine(None, level=lvl)
     out = getattr(sys.stdout, "buffer", sys.stdout)
     inp = getattr(sys.stdin, "buffer", sys.stdin)
-    for line in iter(inp.readline, b""):
-        out.write(e.redact_line(line))
-        out.flush()
+    try:
+        for line in iter(inp.readline, b""):
+            out.write(e.redact_line(line))
+            out.flush()
+    except BrokenPipeError:                      # `safeshell --filter | head`: the reader left; that is fine
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except OSError:
+            pass
     return 0
 
 
@@ -3824,7 +3830,7 @@ if __name__ == "__main__":
         sys.exit(130)
     except BrokenPipeError:
         sys.exit(0)
-SAFESHELL_PROGRAM_END_3A4C71A016
+SAFESHELL_PROGRAM_END_E5958E684F
   cat > "$SS_TMP/install.sh" <<'SAFESHELL_INSTALLER_END_9AC57656B0'
 #!/bin/sh
 # safeshell installer (POSIX sh: dash, bash, ash, ksh, zsh in sh mode).
@@ -4032,7 +4038,7 @@ SAFESHELL_INSTALLER_END_9AC57656B0
     elif command -v python3 >/dev/null 2>&1; then python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
     else echo "none"; fi
   }
-  want_prog=4b418c7c46a36cd78633e0edb5f139c03bff8678215de50b708b042a1cda9f4a
+  want_prog=fb41aecd27801c69cfa45ce9f9ce020ce29b11e5262eb7cb0f9aba814f516e10
   want_inst=cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
   got_prog=$(sha256_of "$SS_TMP/safeshell")
   got_inst=$(sha256_of "$SS_TMP/install.sh")
