@@ -60,9 +60,10 @@ Safeshell needs Python 3.6 or newer, and bash 4.4 or newer (or zsh).
   Debian, Ubuntu, Mint    Everything is already there. This is where it was
                           tested.
   Fedora, RHEL, Rocky     Python 3 and bash are installed by default. Not run
-                          by hand yet; the CI covers it.
+                          by hand yet; CI is set up for it but has not run.
   Arch, Artix, Manjaro    pacman -S python bash. Make sure ~/.local/bin is on
-                          your PATH. Not run by hand yet; the CI covers it.
+                          your PATH. Not run by hand yet; CI is set up for
+                          Arch but has not run.
   openSUSE                zypper in python3 bash. Not run by hand yet.
   Alpine                  apk add python3 bash. Not run by hand yet.
 

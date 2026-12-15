@@ -10,6 +10,13 @@ Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
 WHAT CHANGED IN v8.2.4
 ----------------------
+  Rev. 2026-12-14 - packaging and documentation fixes only. The program (bin/safeshell) is unchanged.
+  - Both SHA256SUMS files now list only files that exist. The top one named a file that lives in dist/, and the
+    dist/ one named a file that is not there. The dist/ file now lists only the single-file download.
+  - bin/safeshell and install.sh are marked executable in the archive.
+  - This changelog and docs/GUIDE.md now say what is true about CI: the configuration is included
+    (.github/workflows/ci.yml) but it has not run yet, so no other system has been tested by it.
+
   A shell was left running when safeshell could not write its output
   - Problem: if the output of safeshell stopped being read (for example `safeshell | head -n 1`, or a broken
     connection), safeshell waited forever for the shell inside it, which stayed alive with its folder and
@@ -322,7 +329,8 @@ WHAT CHANGED IN v8.0.0
             you type it. See SECURITY.md.
 
   Not tested (said plainly):
-            Fedora/RHEL, Arch/Artix, SUSE and Alpine runs exist only as CI configuration.
+            Fedora/RHEL, Arch/Artix, SUSE and Alpine: only a CI configuration exists
+            (.github/workflows/ci.yml), and it has not run yet.
             The installer under busybox ash, ksh and posh was only syntax-checked (-n).
             Artix is used by hand by the author, but is not part of the CI.
 

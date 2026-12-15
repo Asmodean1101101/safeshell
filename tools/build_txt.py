@@ -135,7 +135,6 @@ def main():
     sums = os.path.join(ROOT, "dist", "SHA256SUMS")
     with open(sums, "w") as f:
         f.write("%s  safeshell-%s.txt\n" % (hashlib.sha256(text.encode("utf-8")).hexdigest(), ver))
-        f.write("%s  safeshell\n" % sha(read("bin/safeshell")))
     print("wrote %s (%d bytes)" % (os.path.relpath(path, ROOT), len(text.encode("utf-8"))))
 
 
