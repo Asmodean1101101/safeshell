@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.2.5"
+VERSION = "8.3.0"
 
 # =============================================================================
 # Levels
@@ -758,8 +758,19 @@ def _name_context_rx(names, host=False):
     return re.compile(b"|".join(alts)) if alts else None
 
 
+HOST_STATE = "/run/safeshell-hostname"        # only exists while --random-host is active: real name, random name
+_seen_hosts = set()                           # every name this process has seen; a rename must not unhide the old one
+
+
 def system_hostnames():
     names = set()
+    try:
+        with open(HOST_STATE) as f:
+            for v in f.read().split():
+                names.add(v)
+                names.add(v.split(".")[0])
+    except (OSError, UnicodeError):
+        pass
     try:
         import socket
         full = socket.gethostname().strip()
@@ -2085,7 +2096,8 @@ def build_engine(nonce=None, level=None, old=None):
     secrets = env_secrets()
     if nonce:
         secrets.append(nonce.encode())
-    e = Engine(lvl, known=load_known_values(), secrets=secrets, allow=load_allow_patterns(),
+    _seen_hosts.update(system_hostnames())
+    e = Engine(lvl, known=load_known_values(), secrets=secrets, hostnames=sorted(_seen_hosts), allow=load_allow_patterns(),
                show_domains=load_show_domains(), nonce=nonce, aliases=(load_aliases() == "on"),
                keep_ranges=load_keep_ranges(), ports=(load_ports() == "on"))
     if old is not None:                                   # keep what was learned while running
@@ -2101,7 +2113,7 @@ def build_engine(nonce=None, level=None, old=None):
 
 
 def _settings_stamp():
-    out = []
+    out = [os.uname()[1]]                                 # a changed hostname needs a new engine too
     for n in ("posture", "known_values", "allow_patterns", "show_domains", "aliases", "keep_ranges", "ports"):
         try:
             st = os.stat(conf_path(n))
@@ -2221,7 +2233,120 @@ def _reap(pid, hurry):
             time.sleep(0.05)
 
 
-def run_session():
+# =============================================================================
+# --random-host: a random hostname for as long as this session lasts
+# =============================================================================
+# Runs as root (through sudo), by itself, with: python3 -I -c HELPER STATE_FILE FIFO NEW_NAME
+# It sets the name, forks, and the fork waits on the FIFO. safeshell holds the only write end, so the read
+# returns as soon as safeshell is gone (exit, closed window, kill -9), and the fork puts the old name back.
+HOST_HELPER = r"""
+import fcntl, os, select, signal, socket, stat, sys
+state, fifo, new = sys.argv[1:4]
+def die(msg):
+    print('error: ' + msg)
+    sys.exit(1)
+lock = os.open(state + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    die('another safeshell --random-host session is already running')
+r = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+if not stat.S_ISFIFO(os.fstat(r).st_mode):
+    die('not a fifo: ' + fifo)
+orig = socket.gethostname()
+try:
+    with open(state) as f:
+        left = f.read().split()
+    if len(left) == 2 and left[1] == orig:
+        orig = left[0]
+except OSError:
+    pass
+os.umask(0o022)
+with open(state + '.tmp', 'w') as f:
+    f.write(orig + '\n' + new + '\n')
+os.rename(state + '.tmp', state)
+try:
+    socket.sethostname(new)
+except OSError as e:
+    os.unlink(state)
+    die('could not set the hostname: %s' % e.strerror)
+ready_r, ready_w = os.pipe()
+if os.fork():
+    os.close(ready_w)
+    os.read(ready_r, 1)
+    print('ok')
+    sys.exit(0)
+os.setsid()
+for s in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGPIPE):
+    signal.signal(s, signal.SIG_IGN)
+os.chdir('/')
+null = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(null, fd)
+os.close(ready_w)
+while True:
+    select.select([r], [], [])
+    try:
+        if not os.read(r, 512):
+            break
+    except BlockingIOError:
+        pass
+if socket.gethostname() == new:
+    socket.sethostname(orig)
+os.unlink(state)
+"""
+
+_ADJ = "amber brisk calm clever copper dusty early fuzzy gentle hidden icy jolly keen lunar mellow misty noble plain quiet rapid rustic silent tidy violet".split()
+_NOUN = "badger beacon canyon cedar comet falcon fern harbor heron island lantern maple meadow otter pebble pine raven river sparrow summit thistle tundra willow wren".split()
+
+
+def random_hostname():
+    import random
+    r = random.SystemRandom()
+    return "%s-%s-%02d" % (r.choice(_ADJ), r.choice(_NOUN), r.randrange(100))
+
+
+def start_random_host(tmp):
+    """Set a random hostname. Returns (fd, name): closing fd (or dying) restores the old name. Raises RuntimeError."""
+    import subprocess
+    new = random_hostname()
+    fifo = os.path.join(tmp, "hostname.fifo")
+    os.mkfifo(fifo, 0o600)
+    r = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    w = os.open(fifo, os.O_WRONLY)
+    py = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
+    argv = [py, "-I", "-c", HOST_HELPER, HOST_STATE, fifo, new]
+    if os.geteuid() != 0:
+        argv = ["sudo", "-p", "safeshell needs sudo to change the hostname. Password for %p: ", "--"] + argv
+    try:
+        p = subprocess.run(argv, stdout=subprocess.PIPE)
+        out = p.stdout.decode("utf-8", "replace").strip()
+        if p.returncode != 0 or not out.endswith("ok"):
+            raise RuntimeError(out.split("error: ", 1)[-1] if "error: " in out else "sudo did not allow it")
+    except BaseException as exc:
+        os.close(w)
+        if isinstance(exc, OSError):
+            raise RuntimeError("could not run %s: %s" % (argv[0], exc.strerror))
+        raise
+    finally:
+        os.close(r)
+    return w, new
+
+
+def stop_random_host(fd, name):
+    """Let go of the helper and wait a moment for it to put the name back."""
+    os.close(fd)
+    for _ in range(60):
+        if os.uname()[1] != name and not os.path.exists(HOST_STATE):
+            break
+        time.sleep(0.05)
+    now = os.uname()[1]
+    if now == name:
+        return "safeshell: WARNING: the hostname is still %s. A reboot will restore it.\r\n" % name
+    return "safeshell: the hostname is %s again.\r\n" % now
+
+
+def run_session(random_host=False):
     if _inside():
         sys.stderr.write("safeshell: you are already inside safeshell. Type `exit` to leave it.\n")
         return 0
@@ -2234,7 +2359,20 @@ def run_session():
     tmp = tempfile.mkdtemp(prefix="safeshell.")
     os.chmod(tmp, 0o700)
     _lock_dir(tmp)                                        # held until this process ends
+    host_fd = host_name = None
+    if random_host:
+        try:
+            host_fd, host_name = start_random_host(tmp)
+        except (RuntimeError, KeyboardInterrupt) as exc:
+            shred_dir(tmp)
+            sys.stderr.write("safeshell: not started: %s\n" % (str(exc) or "cancelled"))
+            return 1
+        eng = stream.e = build_engine(nonce, old=eng)     # hides the real name AND the random one
     env = dict(os.environ)
+    if host_name:                                         # some distros export these; don't pass on the real name
+        for k in ("HOSTNAME", "HOST"):
+            if k in env:
+                env[k] = host_name
     zdot = env.get("ZDOTDIR") or os.path.expanduser("~")
     env.update({"SAFESHELL": "1", "SAFESHELL_NONCE": nonce, "SAFESHELL_LEVEL": str(rank(eng.level)),
                 "SAFESHELL_BIN": os.path.realpath(sys.argv[0]), "SAFESHELL_HISTORY": load_history_setting(),
@@ -2360,6 +2498,8 @@ def run_session():
                 if not data:
                     clean = True
                     break
+                if os.uname()[1] != state["stamp"][0]:    # renamed: learn the new name BEFORE showing this output
+                    refresh()
                 out = stream.feed(data)
                 if out:
                     try:
@@ -2390,9 +2530,10 @@ def run_session():
             except (termios.error, OSError):
                 pass
         status = _reap(pid, hurry=not clean)
+        host_msg = stop_random_host(host_fd, host_name) if host_fd is not None else ""
         shred_dir(tmp)
     try:
-        _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n")
+        _write_all(1, b"\r\nsafeshell: left. Output is no longer filtered.\r\n" + host_msg.encode())
     except OSError:
         pass
     return status
@@ -3078,6 +3219,7 @@ HELP = """safeshell %s - hides sensitive-looking text in your terminal output
 
 START AND STOP
   safeshell                     start a protected shell
+  safeshell --random-host       same, with a random system hostname until you leave (asks for sudo)
   exit                          leave safeshell (type it inside)
   cmd | unredact                show one command's output as it is (inside)
   secret NAME                   enter a secret with echo off; never shown
@@ -3698,6 +3840,11 @@ def main():
     if not args:
         return run_session()
     a, rest = args[0], args[1:]
+    if a == "--random-host":
+        if rest:
+            sys.stderr.write("safeshell: --random-host takes no arguments\n")
+            return 2
+        return run_session(random_host=True)
     if a in ("-h", "--help", "help"):
         sys.stdout.write(HELP)
         return 0

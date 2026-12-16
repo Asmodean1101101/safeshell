@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.2.5 - hides secrets in your terminal output
+  SAFESHELL v8.3.0 - hides secrets in your terminal output
 ================================================================================
 
 WHAT IT IS
@@ -13,7 +13,8 @@ a chat, a ticket or an AI.
 It is a seatbelt, not a security product. It WILL miss things, so read the
 output before anyone else sees it. Made for me and friends. No warranty.
 
-Needs Python 3.6+ and bash or zsh on Linux. No sudo needed to install or run.
+Needs Python 3.6+ and bash or zsh on Linux. No sudo needed to install or run
+(only the optional --random-host asks for it).
 
 
 INSTALL
@@ -22,8 +23,8 @@ INSTALL
 
 Or use the single file, which is this README and the installer in one:
 
-    less safeshell-8.2.5.txt      read it
-    sh safeshell-8.2.5.txt        install it
+    less safeshell-8.3.0.txt      read it
+    sh safeshell-8.3.0.txt        install it
 
 "command not found" afterwards? Run  sh install.sh --add-path  and open a new
 terminal. Add --dry-run to look first. Check a download with SHA256SUMS.
@@ -32,6 +33,7 @@ terminal. Add --dry-run to look first. Check a download with SHA256SUMS.
 USE
 ---
     safeshell                  turn protection ON (opens a protected shell)
+    safeshell --random-host    same, with a random system hostname until you exit
     exit                       turn it OFF
     some_command | unredact    show ONE command's output untouched
     safeshell --setup          choose the level (1-4) and which names to hide

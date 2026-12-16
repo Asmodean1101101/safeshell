@@ -8,6 +8,20 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.3.0
+----------------------
+  Rev. 2026-12-16 - a random hostname for the length of a session
+  - New: `safeshell --random-host` sets a random system hostname (like quiet-otter-07), opens the protected shell,
+    and puts the old name back when the session ends. It asks for sudo once, at the start. A small root helper
+    waits for safeshell to go away, so the name also comes back if the window is closed or safeshell is killed.
+  - The change is transient: /etc/hostname and /etc/hosts are not touched, and a reboot restores the name.
+    One --random-host session at a time. While it runs, the real name is kept in /run/safeshell-hostname.
+  - Fixed: a hostname changed during a session was shown in the clear, because the name was read once at startup.
+    safeshell now notices the rename, hides the new name, and keeps hiding the old one.
+  - Tests: tests/test_random_host.py (6 tests, no root needed). Also run by hand with real sudo (with and without
+    use_pty) in a private UTS namespace: exit, closed terminal, kill -9, Ctrl+C at the password, a second session.
+  - Not tested: a real desktop, NetworkManager or systemd-hostnamed renaming underneath it, other distros.
+
 WHAT CHANGED IN v8.2.5
 ----------------------
   Rev. 2026-12-15 - output could vanish with no message at all
