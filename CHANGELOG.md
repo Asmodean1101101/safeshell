@@ -8,6 +8,17 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.3.1
+----------------------
+  Rev. 2026-12-16 - one hostname stand-in everywhere
+  - The stand-in that prompts already used is now used for command output and window titles too. It is as wide
+    as the name it hides: 10+ characters <HOSTNAME> and dots, 6 to 9 <HOST> and dots, 3 to 5 <HOS> <HO> <H>,
+    1 or 2 characters stars. The same rule applies to a --random-host name. The width shows the length of the name.
+  - Fixed: when a --random-host session ended, the closing message printed the real hostname in the clear.
+    It now shows the stand-in.
+  - --ports still hides the port after a stand-in that ends in dots.
+  - Tests: tests/test_host_standin.py (6 tests); older tests that expected a flat <HOST> were updated.
+
 WHAT CHANGED IN v8.3.0
 ----------------------
   Rev. 2026-12-16 - a random hostname for the length of a session

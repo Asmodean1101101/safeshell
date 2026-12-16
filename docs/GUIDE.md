@@ -193,7 +193,7 @@ BEFORE YOU GO LIVE
 
   [ ] The banner says "safeshell 8.3.0" and your prompt starts with [ss:2]
       (the number is your level).
-  [ ] Your prompt shows user@<HOST>, not your real hostname.
+  [ ] Your prompt shows user@<HOST> or user@<HOSTNAME>..., not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
   [ ] You will still read the output yourself.
 
@@ -248,7 +248,7 @@ WHAT YOU WILL SEE
 
 Hidden text is swapped for a placeholder:
 
-  <HOST>                  your hostname, with its domain and trailing digits
+  <HOST>.. <HOSTNAME>...  your hostname, with its domain and trailing digits (dots match its length)
                           (labbox, labbox.local, labbox01). Never numbered.
   <KNOWN>                 your own names (level 2 and up; see "YOUR OWN NAMES")
   <USER>                  your username and home folder (level 3 and up)
@@ -284,7 +284,7 @@ Viewers can follow "this talks to that", "the same password was used twice" or
 "two different keys" without seeing any of them. A private key counts as one
 value (every line of it shows the same number). Client-acme, ClientAcme and
 client_acme are the same name, so they share a number. The only thing that is
-never numbered is the hostname of the machine you are on: that stays <HOST>.
+never numbered is the hostname of the machine you are on: that stays <HOST> or <HOSTNAME>, with dots to match its length.
 (Other machines' names, such as cloud hosts, are numbered <HOST-1>, <HOST-2>.)
 The numbers restart for every safeshell session.
 

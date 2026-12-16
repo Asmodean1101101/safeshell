@@ -42,7 +42,7 @@ USE
     safeshell --help           every command
 
 Start safeshell BEFORE you stream or share. You are protected when your prompt
-starts with [ss:2] (the number is your level) and shows <HOST>, not your real
+starts with [ss:2] (the number is your level) and shows <HOST> (dots added to match the length), not your real
 hostname.
 
 

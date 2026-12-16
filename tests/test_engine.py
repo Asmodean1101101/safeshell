@@ -286,7 +286,7 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(red(e, "welcome to labbox now"), "welcome to <HOST> now\n")
         e = ss.Engine("secrets", hostnames=["vm"], usernames=[])
         self.assertEqual(red(e, "vm is a word"), "vm is a word\n")
-        self.assertEqual(red(e, "root@vm:~#"), "root@<HOST>:~#\n")
+        self.assertEqual(red(e, "root@vm:~#"), "root@**:~#\n")
 
     def test_allow_patterns_quiet_the_random_string_detector_only(self):
         tok = "dGhpcy1pcy1ub3QtYS1zZWNyZXQtYnV0LWxvb2tz"

@@ -183,7 +183,7 @@ class Numbering(unittest.TestCase):
 
     def test_current_hostname_is_never_numbered(self):
         out = red(self.eng(), "labbox labbox.local LABBOX1 on labbox")
-        self.assertEqual(out, "<HOST> <HOST> <HOST> on <HOST>")
+        self.assertEqual(out, "<HOST> <HOSTNAME>.. <HOST>. on <HOST>")
 
     def test_same_value_same_number_different_value_different_number(self):
         out = red(self.eng(), "203.0.114.5 203.0.114.9 203.0.114.5")
@@ -447,8 +447,8 @@ class KeyBlockAndHostnameGaps(unittest.TestCase):
 
     def test_11_domain_after_the_hostname_is_hidden(self):
         e = engine(hostnames=["labbox"])
-        cases = {"labbox.local": "<HOST>", "labbox.corp.example.com": "<HOST>", "ssh admin@labbox.example.com:22": "ssh admin@<HOST>:22",
-                 "LABBOX2.LAN": "<HOST>", "labbox, then": "<HOST>, then", "labbox.": "<HOST>."}
+        cases = {"labbox.local": "<HOSTNAME>..", "labbox.corp.example.com": "<HOSTNAME>.............", "ssh admin@labbox.example.com:22": "ssh admin@<HOSTNAME>........:22",
+                 "LABBOX2.LAN": "<HOSTNAME>.", "labbox, then": "<HOST>, then", "labbox.": "<HOST>."}
         for line, want in cases.items():
             self.assertEqual(red(e, line), want, line)
 
@@ -463,7 +463,7 @@ class KeyBlockAndHostnameGaps(unittest.TestCase):
 
     def test_12_trailing_digits(self):
         e = engine(hostnames=["labbox"])
-        for line, want in (("labbox1", "<HOST>"), ("labbox01", "<HOST>"), ("labbox123 up", "<HOST> up"), ("labbox1x", "labbox1x"), ("labbox1234", "labbox1234")):
+        for line, want in (("labbox1", "<HOST>."), ("labbox01", "<HOST>.."), ("labbox123 up", "<HOST>... up"), ("labbox1x", "labbox1x"), ("labbox1234", "labbox1234")):
             self.assertEqual(red(e, line), want, line)
 
     def test_12_generic_hostnames_take_no_digits(self):
@@ -473,7 +473,7 @@ class KeyBlockAndHostnameGaps(unittest.TestCase):
     def test_short_hostnames_still_need_context(self):
         e = engine(hostnames=["vm"])
         self.assertEqual(red(e, "vm is a word"), "vm is a word")
-        self.assertEqual(red(e, "root@vm:~#"), "root@<HOST>:~#")
+        self.assertEqual(red(e, "root@vm:~#"), "root@**:~#")
         self.assertEqual(red(e, "vm1"), "vm1")
 
     def test_usernames_do_not_get_the_domain_or_digit_rules(self):
