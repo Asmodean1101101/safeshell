@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.3.0 - hides secrets in your terminal output
+  SAFESHELL v8.3.1 - hides secrets in your terminal output
 ================================================================================
 
 WHAT IT IS
