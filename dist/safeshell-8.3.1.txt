@@ -1,4 +1,4 @@
-: <<'SAFESHELL_README_END_B7F52A53A8'
+: <<'SAFESHELL_README_END_4D218A57F8'
 ================================================================================
   SAFESHELL 8.3.1 - hides sensitive-looking text in your terminal output
   This ONE file is both the readme and the installer.
@@ -11,11 +11,11 @@
   It installs one program into ~/.local/bin and changes nothing else, except that
   an old v7 block in ~/.bashrc is replaced (after a backup). Nothing is sent anywhere.
   The program is inside this file; its checksum is checked before anything is installed:
-    safeshell  sha256 beaaff2d9cdcc96ce4c50bd93324767cf925a66cba69533536b072b4bfb4a984
+    safeshell  sha256 007e31f6961f6747036eab22ed75d5d1f30fcc5a886b1fed2363a0fe447ce200
     install.sh sha256 cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
 ================================================================================
 ================================================================================
-  SAFESHELL v8.3.0 - hides secrets in your terminal output
+  SAFESHELL v8.3.1 - hides secrets in your terminal output
 ================================================================================
 
 WHAT IT IS
@@ -38,8 +38,8 @@ INSTALL
 
 Or use the single file, which is this README and the installer in one:
 
-    less safeshell-8.3.0.txt      read it
-    sh safeshell-8.3.0.txt        install it
+    less safeshell-8.3.1.txt      read it
+    sh safeshell-8.3.1.txt        install it
 
 "command not found" afterwards? Run  sh install.sh --add-path  and open a new
 terminal. Add --dry-run to look first. Check a download with SHA256SUMS.
@@ -57,7 +57,7 @@ USE
     safeshell --help           every command
 
 Start safeshell BEFORE you stream or share. You are protected when your prompt
-starts with [ss:2] (the number is your level) and shows <HOST> (dots added to match the length), not your real
+starts with [ss:2] (the number is your level) and shows <HOST>, not your real
 hostname.
 
 
@@ -96,7 +96,7 @@ Found a leak or a false hit? Open an issue and describe the SHAPE of the text.
 Never paste a real secret.
 
 MIT license. See LICENSE.
-SAFESHELL_README_END_B7F52A53A8
+SAFESHELL_README_END_4D218A57F8
 
 # ---- installer: everything above this line is the readme and is ignored when you run the file ----
 safeshell_install() (
@@ -104,7 +104,7 @@ safeshell_install() (
   SS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/safeshell-install.XXXXXX")
   cleanup() { rm -f "$SS_TMP/safeshell" "$SS_TMP/install.sh"; rmdir "$SS_TMP" 2>/dev/null || true; }
   trap cleanup EXIT HUP INT TERM
-  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_942CBF1DC0'
+  cat > "$SS_TMP/safeshell" <<'SAFESHELL_PROGRAM_END_F7BA5A5EFE'
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: MIT
@@ -675,7 +675,7 @@ _COMMON_PORTS = frozenset((21, 22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993,
 _PORT_LISTEN = re.compile(rb"(\blisten[ \t]+(?:\[[^\]\s]*\]:|[^\s;:]+:)?)(\d{2,5})(?!\w|[.:]\d)")
 _PORT_LABEL = re.compile(rb"(\b(?:[A-Za-z0-9_.-]*[Pp][Oo][Rr][Tt][Ss]?|PORTS?)(?:[ \t]*[:=][ \t]*[\"']?|[ \t]+))(\d{2,5})(?!\w|[.:]\d)")
 _PORT_URL = re.compile(rb"(://(?:[^/\s@]*@)?(?:\[[^\]\s]*\]|[^/\s@:\]]+):)(\d{2,5})(?!\w|[.:]\d)")
-_PORT_HOSTPORT = re.compile(rb"(?<![\w.:/%-])((?:[A-Za-z_][\w.-]*|<[A-Z_]+(?:-\d+)?>\.*|\d{1,3}(?:\.\d{1,3}){3}(?:%\w+)?|\*{1,2}|\[[0-9A-Fa-f:.%\w]*\])):(\d{2,5})(?![\w:])")
+_PORT_HOSTPORT = re.compile(rb"(?<![\w.:/%-])((?:[A-Za-z_][\w.-]*|<[A-Z_]+(?:-\d+)?>|\d{1,3}(?:\.\d{1,3}){3}(?:%\w+)?|\*|\[[0-9A-Fa-f:.%\w]*\])):(\d{2,5})(?![\w:])")
 _PORT_MAP = re.compile(rb"(?:(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}|<IP(?:-\d+)?>|\*|\[[^\]\s]*\]):)?(\d{2,5}):(\d{2,5})(?:/(?:tcp|udp))?(?![\w:.])")
 _PORT_NUM = re.compile(rb"(?<![\d.])\d{2,5}(?![\d.])")
 PORT_RX = re.compile(rb"(<(?:IP|IPV6|DOMAIN|INTERNAL_HOST|HOST)(?:-\d+)?>):(\d{2,5})\b")
@@ -1042,39 +1042,20 @@ class Engine(object):
             return False
         return any(ip in net for net in self.keep if net.version == ip.version)
 
-    @staticmethod
-    def _host_standin(text):
-        """The stand-in for this machine's hostname, exactly as wide as what it replaces. One rule for
-        output, prompts, a shell inside the shell and --random-host:
-        10+ characters <HOSTNAME> and dots, 6-9 <HOST> and dots, 3-5 <HOS> <HO> <H>, 1-2 stars."""
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", "replace")
-        n = len(text)
-        if n >= 10:
-            return b"<HOSTNAME>" + b"." * (n - 10)
-        if n >= 6:
-            return b"<HOST>" + b"." * (n - 6)
-        if n >= 3:
-            return b"<HOST"[:n - 1] + b">"
-        return b"*" * n
-
     def _host_sub(self, m):
         gi = m.re.groupindex
         dig = m.group("dig") if "dig" in gi else None
         sfx = (m.group("sfx") if "sfx" in gi else None) or b""
         labels = sfx.split(b".")[1:] if sfx else []
         if m.start() and m.string[m.start() - 1:m.start()] == b".":      # a middle label of someone else's domain
-            whole = m.group(0)
-            return self._host_standin(whole[:len(whole) - len(sfx) - len(dig or b"")]) + (dig or b"") + sfx
+            return b"<HOST>" + (dig or b"") + sfx
         if dig and labels and labels[0].isdigit():                       # ubuntu22.04, labbox1.5: a version, leave it
             return m.group(0)
         tail = []
         while labels and (labels[-1].decode("ascii", "ignore").lower() in _HOST_EXT or labels[-1].isdigit()):
             tail.insert(0, labels.pop())
         self.stats["hostname"] += 1
-        kept = b"." + b".".join(tail) if tail else b""
-        whole = m.group(0)
-        return self._host_standin(whole[:len(whole) - len(kept)]) + kept
+        return b"<HOST>" + (b"." + b".".join(tail) if tail else b"")
 
     def _sub(self, key, rx, rep, body):
         body, n = rx.subn(rep, body)
@@ -1089,6 +1070,7 @@ class Engine(object):
     def redact(self, body, prompt=False):
         if not body:
             return body
+        host = b"<HOST>"
         if self.secret_rx is not None:
             body = self.secret_rx.sub(lambda m: self._ph(b"REDACTED", self._origin.get(m.group(0), m.group(0)), "secrets"), body)
         if self.host_rx is not None:
@@ -1641,7 +1623,7 @@ class Engine(object):
             return plain_out
         res = list(plain_out)
         for idx, seg in enumerate(res):
-            for m in sorted(self._PH_RX.finditer(seg), key=lambda x: x.group(0) in (b"<HOST>", b"<HOSTNAME>")):
+            for m in self._PH_RX.finditer(seg):
                 ph = m.group(0)
                 if d > 0:
                     if ph == b"<HOST>" and d >= 4:                # room for the longer word: say HOSTNAME
@@ -1734,6 +1716,7 @@ ALT_OFF = (b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l")
 _EOL = re.compile(rb"\r\n|\n|\r(?!\Z)")
 _TRAIL = re.compile(rb"\S+\Z")
 ERASE_LINE = b"\r\x1b[2K"
+_EDITING = re.compile(rb"[\x08\r]|\x1b\[")             # backspace, carriage return, cursor/erase codes: line editing, not text
 _VIS_STRIP = re.compile(rb"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-~]|\x1b[=>78cDEHMNOZ\\]|[\x00-\x20\x7f]")
 
 
@@ -1796,6 +1779,7 @@ class Stream(object):
         self.tot_out = 0          # visible characters shown on screen
         self.c_in = self.c_out = 0
         self.prompt_since = 0.0   # when the text now held as "the prompt" began
+        self.editing = False      # at a prompt: after "prompt ends", before the next "command starts" (v8.3.1)
         self.dbg = _debug_log()
 
     # -- public ---------------------------------------------------------------
@@ -1945,16 +1929,19 @@ class Stream(object):
             out += self._check_silent(out)
             self.e.reset_block()
             self.state, self.prompt, self.typed = self.PROMPT, b"", b""
+            self.editing = False
             self.prompt_since = time.time()
             return out
         if kind == b"E":
             out = self.e.redact_prompt(self.prompt, fit=True)
             self.state, self.prompt = self.INPUT, b""
+            self.editing = True
             return out
         if kind == b"C":
             out = self._release_prompt()             # the command started: whatever was held was not a prompt
             self.e.reset_block()
             self.state = self.OUT
+            self.editing = False
             self.cmd_active = True
             self.c_in, self.c_out = self.tot_in, self.tot_out + _vis(out)
             return out
@@ -1980,6 +1967,8 @@ class Stream(object):
             was, self.e.aliases = self.e.aliases, False        # learning only: do not use up any stand-in numbers
             try:
                 self.e.redact(_fold(line))
+                if self.e._dirty:                              # a value was learned: hide it from the very next line (v8.3.1)
+                    self.e._rebuild()
             except Exception:
                 pass
             finally:
@@ -2032,6 +2021,17 @@ class Stream(object):
                 self._leave_nested()
             else:
                 return self._nested_echo(b)
+        if self.editing and self.state == self.OUT:
+            # At a prompt, whatever follows the last line end is mostly the shell editing YOUR line (history recall,
+            # backspace, redraw). It is not command output, and "correcting" it with an erase-line wipes the prompt
+            # row that readline is counting on (v8.3.1). Complete lines are filtered as always.
+            k = b.rfind(b"\n") + 1
+            head, tail = b[:k], b[k:]
+            if tail and _EDITING.search(tail):
+                out = self._lines(head) if head else b""
+                if self.cur:
+                    out += self._flush(final=True, close=True)
+                return out + tail
         return self._lines(b)
 
     # -- a shell inside the shell ----------------------------------------------------------------
@@ -2467,8 +2467,8 @@ def stop_random_host(fd, name):
         time.sleep(0.05)
     now = os.uname()[1]
     if now == name:
-        return "safeshell: WARNING: the hostname is still %s. A reboot will restore it.\r\n" % Engine._host_standin(name).decode()
-    return "safeshell: the hostname is %s again.\r\n" % Engine._host_standin(now).decode()
+        return "safeshell: WARNING: the hostname is still %s. A reboot will restore it.\r\n" % name
+    return "safeshell: the hostname is %s again.\r\n" % now
 
 
 def run_session(random_host=False):
@@ -3997,7 +3997,7 @@ if __name__ == "__main__":
         sys.exit(130)
     except BrokenPipeError:
         sys.exit(0)
-SAFESHELL_PROGRAM_END_942CBF1DC0
+SAFESHELL_PROGRAM_END_F7BA5A5EFE
   cat > "$SS_TMP/install.sh" <<'SAFESHELL_INSTALLER_END_9AC57656B0'
 #!/bin/sh
 # safeshell installer (POSIX sh: dash, bash, ash, ksh, zsh in sh mode).
@@ -4205,7 +4205,7 @@ SAFESHELL_INSTALLER_END_9AC57656B0
     elif command -v python3 >/dev/null 2>&1; then python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
     else echo "none"; fi
   }
-  want_prog=beaaff2d9cdcc96ce4c50bd93324767cf925a66cba69533536b072b4bfb4a984
+  want_prog=007e31f6961f6747036eab22ed75d5d1f30fcc5a886b1fed2363a0fe447ce200
   want_inst=cfec493e327082499b7472265aead0a62dda116d161379a42d0048ac2f2759c3
   got_prog=$(sha256_of "$SS_TMP/safeshell")
   got_inst=$(sha256_of "$SS_TMP/install.sh")

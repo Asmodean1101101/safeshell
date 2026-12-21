@@ -10,14 +10,23 @@ Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
 WHAT CHANGED IN v8.3.1
 ----------------------
-  Rev. 2026-12-16 - one hostname stand-in everywhere
-  - The stand-in that prompts already used is now used for command output and window titles too. It is as wide
-    as the name it hides: 10+ characters <HOSTNAME> and dots, 6 to 9 <HOST> and dots, 3 to 5 <HOS> <HO> <H>,
-    1 or 2 characters stars. The same rule applies to a --random-host name. The width shows the length of the name.
-  - Fixed: when a --random-host session ended, the closing message printed the real hostname in the clear.
-    It now shows the stand-in.
-  - --ports still hides the port after a stand-in that ends in dots.
-  - Tests: tests/test_host_standin.py (6 tests); older tests that expected a flat <HOST> were updated.
+  Rev. 2026-12-21 - the prompt row went blank when you used the up arrow while a background program was printing
+  - Problem: press Ctrl+C on a program that keeps printing from a background process (a sandbox shutting down, a
+    VPN client), then tap the up arrow. The prompt row was wiped and the recalled command appeared on a blank line.
+  - Cause (reproduced): output from the background process ended in a newline, which made safeshell treat
+    what came next as command output. Your shell's own line editing (history recall, backspace, redraw) then
+    looked like a half-printed line, and when safeshell revised that line it sent "erase the whole row", which also
+    erased the prompt on it.
+  - Now, between the prompt appearing and the next command starting, line editing goes straight to the screen as
+    you type it, and no erase-line is sent for it. Complete lines of output are filtered exactly as before. The raw
+    bytes sent to the terminal now match plain bash's, byte for byte, in the reproduction.
+  - Not a safeshell fault, and unchanged: readline itself skips over the prompt with cursor-right codes when
+    background text has moved the cursor, so the row can still look indented in plain bash too. No text is lost.
+  - Known, unchanged: the FIRST line that arrives after a prompt is taken for what you typed and is shown as it is.
+  - Also fixed: a secret you type (export TOKEN=...) is now hidden from the very next line of output. It used to
+    take effect only after one more line had been processed, which another quirk happened to cover.
+  - Tests: tests/test_editing.py (7 tests). Two fail on 8.3.0, and all pass now.
+  - Not tested: zsh, other terminals than a pseudo-terminal emulator, the user's own firejail/VPN program.
 
 WHAT CHANGED IN v8.3.0
 ----------------------

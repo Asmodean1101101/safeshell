@@ -155,11 +155,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.3.0.txt. It is this README and
+The easy way is the single file, safeshell-8.3.1.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.3.0.txt
-    sh safeshell-8.3.0.txt
+    less safeshell-8.3.1.txt
+    sh safeshell-8.3.1.txt
 
 Or, from a download of the whole repo:
 
@@ -172,7 +172,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.3.0.txt
+    sha256sum safeshell-8.3.1.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -191,9 +191,9 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.3.0" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.3.1" and your prompt starts with [ss:2]
       (the number is your level).
-  [ ] Your prompt shows user@<HOST> or user@<HOSTNAME>..., not your real hostname.
+  [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
   [ ] You will still read the output yourself.
 
@@ -248,7 +248,7 @@ WHAT YOU WILL SEE
 
 Hidden text is swapped for a placeholder:
 
-  <HOST>.. <HOSTNAME>...  your hostname, with its domain and trailing digits (dots match its length)
+  <HOST>                  your hostname, with its domain and trailing digits
                           (labbox, labbox.local, labbox01). Never numbered.
   <KNOWN>                 your own names (level 2 and up; see "YOUR OWN NAMES")
   <USER>                  your username and home folder (level 3 and up)
@@ -284,7 +284,7 @@ Viewers can follow "this talks to that", "the same password was used twice" or
 "two different keys" without seeing any of them. A private key counts as one
 value (every line of it shows the same number). Client-acme, ClientAcme and
 client_acme are the same name, so they share a number. The only thing that is
-never numbered is the hostname of the machine you are on: that stays <HOST> or <HOSTNAME>, with dots to match its length.
+never numbered is the hostname of the machine you are on: that stays <HOST>.
 (Other machines' names, such as cloud hosts, are numbered <HOST-1>, <HOST-2>.)
 The numbers restart for every safeshell session.
 

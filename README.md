@@ -23,8 +23,8 @@ INSTALL
 
 Or use the single file, which is this README and the installer in one:
 
-    less safeshell-8.3.0.txt      read it
-    sh safeshell-8.3.0.txt        install it
+    less safeshell-8.3.1.txt      read it
+    sh safeshell-8.3.1.txt        install it
 
 "command not found" afterwards? Run  sh install.sh --add-path  and open a new
 terminal. Add --dry-run to look first. Check a download with SHA256SUMS.
@@ -42,7 +42,7 @@ USE
     safeshell --help           every command
 
 Start safeshell BEFORE you stream or share. You are protected when your prompt
-starts with [ss:2] (the number is your level) and shows <HOST> (dots added to match the length), not your real
+starts with [ss:2] (the number is your level) and shows <HOST>, not your real
 hostname.
 
 
