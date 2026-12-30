@@ -8,6 +8,29 @@ The numbers below were measured on one Ubuntu 24.04 machine (Python 3.11 to
 
 Newest first. The v5 to v7.11 history is kept word for word at the bottom.
 
+WHAT CHANGED IN v8.3.2
+----------------------
+  Rev. 2026-12-30 - parts of some secrets were shown
+  - Problem 1: if a new secret contained an earlier one, only the old part was hidden. After DB_PASSWORD=orchard42,
+    the line DB_ROOT_PASSWORD=orchard42-Root!9x was shown as <REDACTED>-Root!9x. At every level.
+  - Problem 2, same cause: a password that contained your hostname, user name or one of your own names was hidden
+    only in part, the FIRST time it appeared: API_KEY=<HOST>-Qx81zz.
+  - Cause: known values and names were replaced before the "what follows password=" rules ran. Those rules then saw a
+    value starting with "<" and took it for an already hidden one.
+  - Now labels, commands, key formats and URL logins are judged on the raw text first. A stand-in counts as "already
+    hidden" only when nothing is glued to it. A known secret found at the start of a longer word hides the whole word.
+  - Fixed: `password is a.b.c` stopped at the first dot, and token='abc12.def34' was taken for program code.
+  - Fixed: `| unredact` at level 4 never worked. It could not open the terminal to ask, so it always answered "cannot
+    ask for confirmation". It now asks, and shows the output only after y.
+  - New shapes: recovery and backup codes, seed phrases, PINs, social security numbers and Redis passwords (with their label);
+    disk recovery keys (systemd/LUKS, BitLocker, FileVault); bank account numbers (<IBAN>, level 2 and up).
+  - Corrected: the guide said short random strings are caught "about 8 times in 10". That was only true at level 4.
+    docs/GUIDE.md now has the measured table.
+  - Tests: tests/test_overlap.py (12 tests; the leak and unredact ones fail on 8.3.1). A separate fuzz run of about 30,000
+    overlapping secrets showed a piece of the secret about 5,000 times on 8.3.1 and never on 8.3.2. On 300,000 lines of ordinary
+    text (man pages, sources, package lists, logs) no extra line is hidden.
+  - Not tested: a real desktop terminal, --random-host in this round, other distros than Ubuntu 24.04.
+
 WHAT CHANGED IN v8.3.1
 ----------------------
   Rev. 2026-12-21 - the prompt row went blank when you used the up arrow while a background program was printing

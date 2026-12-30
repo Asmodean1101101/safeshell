@@ -1,6 +1,6 @@
 ```text
 ================================================================================
-  SAFESHELL v8.3.1 - hides secrets in your terminal output
+  SAFESHELL v8.3.2 - hides secrets in your terminal output
 ================================================================================
 
 WHAT IT IS
@@ -23,8 +23,8 @@ INSTALL
 
 Or use the single file, which is this README and the installer in one:
 
-    less safeshell-8.3.1.txt      read it
-    sh safeshell-8.3.1.txt        install it
+    less safeshell-8.3.2.txt      read it
+    sh safeshell-8.3.2.txt        install it
 
 "command not found" afterwards? Run  sh install.sh --add-path  and open a new
 terminal. Add --dry-run to look first. Check a download with SHA256SUMS.

@@ -37,7 +37,7 @@ import urllib.parse
 from collections import Counter
 from functools import lru_cache
 
-VERSION = "8.3.1"
+VERSION = "8.3.2"
 
 # =============================================================================
 # Levels
@@ -303,6 +303,10 @@ _CODEISH = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\(?\)?$")
 _VAL_FIRST = re.compile(rb"""^[^\s"';&,]+""")
 
 
+_GLUED = rb"[A-Za-z0-9_\-!#$%^*+~\x80-\xff]{0,200}"        # word characters stuck to the end of a known secret belong to the same word
+_WHOLE_PH = re.compile(rb"<[A-Z][A-Z0-9_]*(?:-\d+)?>(?![A-Za-z0-9_\-!#$%^*+~.\x80-\xff])")   # a value that already is one complete stand-in
+
+
 def _vkey(val):
     """The part of a hidden value that identifies it: a quoted value whole, otherwise its first word.
     (A label hides the rest of the line, but 'pw=abc more words' and 'pw=abc' are the same password.)"""
@@ -313,7 +317,20 @@ def _vkey(val):
     return m.group(0).strip(b"()[]{}<>,.") if m else v
 
 
-def _hide_value(strength, val):
+def _looks_like_code(v, quoted):
+    """config.api.token, get_auth(x): names in a program, not a value. A quoted text with digits, or a part that looks random, is a value."""
+    if re.search(r"\w\(", v):
+        return True
+    if not _CODEISH.match(v):
+        return False
+    if any(c.isdigit() for c in v):
+        big = max(v.split("."), key=len)
+        if quoted or (len(big) >= 10 and _randomness(big) >= 0.88 and any(c.isdigit() for c in big)):
+            return False
+    return True
+
+
+def _hide_value(strength, val, quoted=False):
     """After a label that might hold a secret: does the value look like one?"""
     m = _VAL_FIRST.match(val.lstrip(b" \t\"'"))
     if not m:
@@ -334,7 +351,7 @@ def _hide_value(strength, val):
         return not (v.isdigit() and len(v) <= 2)
     if v.startswith("-"):
         return False                     # the next command-line flag, not a value
-    if _CODEISH.match(v) or re.search(r"\w\(", v):
+    if _looks_like_code(v, quoted or val.lstrip()[:1] in (b'"', b"'")):
         return False                     # key = Fernet.generate_key()  /  auth = get_auth(x)
     if v.isdigit() or len(v) < 6:
         return False
@@ -479,9 +496,16 @@ _cmd("pgpass", rb"^(?:(?=[A-Za-z0-9_.\-]{0,253}[A-Za-z.])[A-Za-z0-9_.\-]{1,253}|
 _cmd("intl-label", rb"(?i)\b(?:mot de passe|palavra[- ]passe|contrase[\xc3][\xb1]a|nouveau mot de passe)[ \t]*[:=][ \t]*" + _NOVAR + rb"([^\s][^\n]*?)[ \t]*$", 1)
 _cmd("prose-key", rb"\b(?:api[ _-]?key|access[ _-]?(?:key|token)|private[ _-]?key|auth(?:entication)?[ _-]?token|secret[ _-]?key)\s+(?:is|was|=)\s+(?!not\b|missing\b|required\b|invalid\b)([A-Za-z0-9_\-+/=.]{8,})", 1, re.I)
 _cmd("prose-for", rb"(?i)\b(?:password|passphrase|passcode|secret|token)\s+for\s+[\w.@\-]+\s+(?:is|was)\s*:?\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b|empty\b)([^\s,;]+)", 1)
-_cmd("prose", rb"\b(?:password|passphrase|passcode|secret|token)\s+(?:is|was)\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b)([^\s,;.]+)", 1, re.I)
+_cmd("prose", rb"\b(?:password|passphrase|passcode|secret|token)\s+(?:is|was)\s+(?!not\b|incorrect\b|invalid\b|wrong\b|required\b|missing\b)([^\s,;]+?)(?=\.?(?:[\s,;]|$))", 1, re.I)
 _cmd("php-define", rb"""(?i)\bdefine\s*\(\s*['"][A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|SALT|API_?KEY|AUTH_?KEY)[A-Z0-9_]*['"]\s*,\s*['"]([^'"\n]{4,})['"]""", 1)
 _cmd("dockerfile-env", rb"(?i)(?<![\w$-])(?-i:ENV|ARG)[ \t]+[A-Z0-9_]*(?:PASS(?:WORD|WD)?|SECRET|TOKEN|API_?KEY|KEY_?BASE|PRIVATE_?KEY|CREDENTIAL)[A-Z0-9_]*[ \t]+" + _NOVAR + rb"([^\s=][^\n]*?)[ \t]*$", 1)
+_cmd("redis-conf", rb"^[ \t]*(?:requirepass|masterauth|sentinel[ \t]+auth-pass[ \t]+\S+)[ \t]+" + _NOVAR + rb"([^\s]+)", 1)
+# recovery material: whoever sees it owns the account, the wallet or the disk
+_cmd("recovery-code", rb"(?i)\b(?:recovery|backup|rescue|scratch|emergency|one[- ]time|2fa)[ _-]?(?:codes?|keys?|tokens?)\b[\"']?[ \t]*[:=][ \t]*[\"']?(?!(?:none|yes|no|true|false|enabled|disabled|ok|required|missing|not\b)[\"'\s,]*$)([^\s\"'][^\"'\n]{3,}?)[\"']?[ \t]*,?[ \t]*$", 1)
+_cmd("seed-phrase", rb"(?i)\b(?:(?:seed|recovery|backup|secret|wallet)[ _-]?(?:phrase|words)|mnemonic)\b[\"']?[ \t]*[:=][ \t]*[\"']?([a-z]{3,8}(?:[ ,]+[a-z]{3,8}){8,23})", 1)
+_cmd("pin", rb"(?i)(?<![\w-])pin(?:[ _-]?(?:code|number))?[\"']?[ \t]*[:=][ \t]*[\"']?(\d{4,12})(?![\w.:-])", 1)
+_cmd("ssn", rb"(?i)\b(?:ssn|social[ _-]security(?:[ _-](?:no|number))?)[\"']?[ \t]*[:=#]?[ \t]*[\"']?(\d{3}[- ]?\d{2}[- ]?\d{4})(?!\d)", 1)
+_cmd("disk-recovery", rb"(?<![\w-])([cbdefghijklnrtuv]{8}(?:-[cbdefghijklnrtuv]{8}){7}|\d{6}(?:-\d{6}){7}|(?=[A-Z0-9-]*\d)[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5})(?![\w-])", 1)   # LUKS (systemd), BitLocker, FileVault
 CMD_RULES = _CMD
 
 # ---- network identity (standard and up) ---------------------------------------
@@ -524,6 +548,17 @@ def _card_network(d):
 
 _CARD_CTX = re.compile(rb"(?i)(?:card|cc|visa|master\s?card|amex|pan|payment|cvv|credit|debit)\W*(?:no|num|number)?\W*$")
 _CARD_RX = re.compile(rb"(?<![\d\-.])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{4,5}|\d{13,19})(?![\d\-]|\.\d)")
+
+_IBAN_RX = re.compile(rb"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?(?![A-Za-z0-9])")
+
+
+def _iban_ok(b):
+    """Country, length and the mod-97 check digits: an accident is about one in a hundred for text of this shape, which is rare already."""
+    t = b.replace(b" ", b"").decode("ascii")
+    if not 15 <= len(t) <= 34:
+        return False
+    return int("".join(str(int(c, 36)) for c in t[4:] + t[:4])) % 97 == 1
+
 
 # ---- who and where (private and up) --------------------------------------------
 HOME_RX = [          # group 2 is the user name; the slash after the folder stays
@@ -868,6 +903,7 @@ class Engine(object):
         self._mark = (b"\x1e" + nonce.encode() + b"\x1e") if nonce else None
         self.names_rx = _names_regex(known)
         self._origin = {}
+        self._known = frozenset()
         self.secret_rx = None
         self.set_secrets(secrets)
         hn = system_hostnames() if hostnames is None else list(hostnames)
@@ -963,24 +999,19 @@ class Engine(object):
     def redact(self, body, prompt=False):
         if not body:
             return body
-        host = b"<HOST>"
+        if not prompt:
+            # Labels, commands, key formats and URL logins come FIRST. They used to come after the four name rules below, so a password that
+            # contained an earlier password, your hostname, your user name or one of your own names was only hidden in part
+            # (DB_ROOT_PASSWORD=<REDACTED>-Root!9x, API_KEY=<HOST>-Qx81zz).
+            body = self._structured(body)
         if self.secret_rx is not None:
-            body = self.secret_rx.sub(lambda m: self._ph(b"REDACTED", self._origin.get(m.group(0), m.group(0)), "secrets"), body)
+            body = self.secret_rx.sub(self._again, body)
         if self.host_rx is not None:
             body = self.host_rx.sub(self._host_sub, body)
         if self.names_rx is not None and self.rank >= 2:      # level 1 = secrets + hostname only
             body = self._subk("names", self.names_rx, b"KNOWN", body)
         if self.user_rx is not None:
             body = self._subk("private", self.user_rx, b"USER", body)
-        if not prompt:
-            for rx, rep in VENDOR:
-                body = rx.sub(lambda m, rep=rep: self._vend(m, rep), body)
-            for rx in _URL_CRED:
-                body = self._subk("secrets", rx, b"URL_CRED", body, group=2)
-            body = self._labels(body)
-            for _name, rx, grp in CMD_RULES:
-                body = self._cmd_rule(rx, grp, body)
-            body = self._cards(body)
         if self.rank >= 2:
             body = self._identity(body)
         if self.rank >= 3:
@@ -994,6 +1025,23 @@ class Engine(object):
         if not prompt:
             body = self._generic(body)
         return body
+
+    def _structured(self, body):
+        """Everything that is a secret because of its own format or of what stands in front of it."""
+        for rx, rep in VENDOR:
+            body = rx.sub(lambda m, rep=rep: self._vend(m, rep), body)
+        for rx in _URL_CRED:
+            body = self._subk("secrets", rx, b"URL_CRED", body, group=2)
+        body = self._labels(body)
+        for _name, rx, grp in CMD_RULES:
+            body = self._cmd_rule(rx, grp, body)
+        return self._cards(body)
+
+    def _again(self, m):
+        """A value that was hidden before shows up again, anywhere. If it is only the start of a longer word
+        (orchard42 in orchard42-Root!9x), the whole word is hidden: the rest is most likely a secret too."""
+        v = self._origin.get(m.group("v"), m.group("v"))
+        return self._ph(b"REDACTED", v + m.group("more"), "secrets")
 
     def _ports(self, body):
         """Hide every port in the places a port lives, numbered when stand-ins are on."""
@@ -1064,8 +1112,8 @@ class Engine(object):
             if not rest.strip():
                 continue
             head = rest.lstrip()
-            if head.startswith(b"<") and b">" in head[:26]:
-                continue                                    # already a placeholder
+            if _WHOLE_PH.match(head):
+                continue                                    # already a placeholder, and nothing is glued to it
             ve = len(body)
             if b"=" in m.group(2):
                 q = _QUERY_NEXT.search(body, vs + 1)
@@ -1078,8 +1126,14 @@ class Engine(object):
                 if vs < close < ve:
                     ve = close - 1 if body[close - 1:close] == b"\\" else close
             val = body[vs:ve]
-            if not _hide_value(st, val):
+            if not _hide_value(st, val, qc in (b'"', b"'")):
                 continue
+            # An unquoted value whose first word is EXACTLY a secret we already know: that word is the secret, so the rest of the line
+            # stays readable. Anything glued to it (orchard42-Root!9x) makes it a different word, and then all of it is hidden.
+            fw = _VAL_FIRST.match(val)
+            if fw and fw.group(0) in self._known and qc not in (b'"', b"'"):
+                ve = vs + fw.end()
+                val = fw.group(0)
             self._learn(val)
             out.append(body[last:vs])
             out.append(self._ph(b"REDACTED", _vkey(val), "secrets"))
@@ -1097,6 +1151,8 @@ class Engine(object):
             return
         v = m.group(0).strip(b"()[]{}<>,.")
         vt = v.decode("utf-8", "ignore")
+        if b"<" in v and re.search(rb"<[A-Z][A-Z0-9_]*(?:-\d+)?>?", v):
+            return
         plain_word = vt.isalpha() and (vt.islower() or vt.isupper() or vt.istitle()) and len(vt) < 14
         if (len(v) >= 8 and vt.lower() not in _BENIGN_VALUES and not plain_word
                 and vt.lower() not in _SCHEMES and v not in self.learned):
@@ -1121,7 +1177,8 @@ class Engine(object):
                 variants.append(x)
                 self._origin.setdefault(x, v)
         variants = sorted(set(variants), key=len, reverse=True)[:2000]
-        self.secret_rx = re.compile(b"|".join(re.escape(v) for v in variants)) if variants else None
+        self._known = frozenset(variants)
+        self.secret_rx = re.compile(b"(?P<v>" + b"|".join(re.escape(v) for v in variants) + b")(?P<more>" + _GLUED + b")") if variants else None
 
     def _cmd_rule(self, rx, grp, body):
         def fix(m):
@@ -1156,6 +1213,7 @@ class Engine(object):
 
     # standard: network identity -------------------------------------------------------
     def _identity(self, body):
+        body = _IBAN_RX.sub(lambda m: self._ph(b"IBAN", m.group(0).replace(b" ", b""), "network") if _iban_ok(m.group(0)) else m.group(0), body)
         body = EMAIL_RX.sub(lambda m: self._ph(b"EMAIL", m.group(0), "network"), body)
         for rx, kind, grp in CLOUD_RX:
             body = self._subk("network", rx, kind, body, group=grp)
@@ -3800,10 +3858,10 @@ def cmd_unredact(args):
     live = norm_level(os.environ.get("SAFESHELL_LEVEL_OVERRIDE")) or load_level()
     if (rank(live) if live else int(os.environ.get("SAFESHELL_LEVEL") or 0)) == 4:
         try:
-            with open("/dev/tty", "r+") as tty_:
-                tty_.write("safeshell: level 4 is for live streams. Show this output unhidden? [y/N] ")
-                tty_.flush()
-                if tty_.readline().strip().lower() not in ("y", "yes"):
+            with open("/dev/tty", "w") as tty_out, open("/dev/tty") as tty_in:
+                tty_out.write("safeshell: level 4 is for live streams. Show this output unhidden? [y/N] ")
+                tty_out.flush()
+                if tty_in.readline().strip().lower() not in ("y", "yes"):
                     sys.stderr.write("Not shown.\n")
                     return 1
         except OSError:

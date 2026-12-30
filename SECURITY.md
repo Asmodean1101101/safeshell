@@ -37,13 +37,16 @@ KNOWN LIMITS
     second in the middle of a line, can show.
   - Look-alike letters from another alphabet (Cyrillic) in a label can fool the
     label check.
-  - Short random strings (20 characters or less) are caught about 8 times in 10.
-    Longer ones, almost always.
+  - Random strings without a label are only caught when they are long enough: 32
+    characters at level 1, 24 at level 2, 20 at level 3, 16 at level 4. Shorter
+    ones show. With a label (password=...) length does not matter.
   - Higher levels also hide some harmless things: about 1 in 70 ordinary words
     at level 2, 1 in 40 at level 3, 1 in 25 at level 4 (package names and
     build ids mostly).
   - Ports are only hidden after a hidden address unless you turn on --ports. With
     it on, a port written some other way (`ssh -p 2222`) still shows.
+  - A hostname of two or three letters is only hidden where it looks like a name
+    (user@vm, vm:~$), not as a bare word.
   - A bare domain (allegro.pl) is not hidden at level 4 without http:// or www.
   - `password=changeme` is hidden on purpose.
   - fish and other shells: output is filtered, the prompt and typing are rougher.

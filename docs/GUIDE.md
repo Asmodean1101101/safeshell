@@ -155,11 +155,11 @@ Start safeshell BEFORE you stream or share, not after.
 INSTALLING
 ----------
 
-The easy way is the single file, safeshell-8.3.1.txt. It is this README and
+The easy way is the single file, safeshell-8.3.2.txt. It is this README and
 the installer in one. Read it with `less`, install it with `sh`:
 
-    less safeshell-8.3.1.txt
-    sh safeshell-8.3.1.txt
+    less safeshell-8.3.2.txt
+    sh safeshell-8.3.2.txt
 
 Or, from a download of the whole repo:
 
@@ -172,7 +172,7 @@ new terminal. To look first without changing anything, add --dry-run.
 
 To check your download, compare it with the SHA256SUMS file:
 
-    sha256sum safeshell-8.3.1.txt
+    sha256sum safeshell-8.3.2.txt
 
 
 THE THREE COMMANDS YOU WILL USE
@@ -191,7 +191,7 @@ Forgot a command? `safeshell --help` lists all of them.
 BEFORE YOU GO LIVE
 ------------------
 
-  [ ] The banner says "safeshell 8.3.1" and your prompt starts with [ss:2]
+  [ ] The banner says "safeshell 8.3.2" and your prompt starts with [ss:2]
       (the number is your level).
   [ ] Your prompt shows user@<HOST>, not your real hostname.
   [ ] You ran `safeshell --preflight` on every file you plan to show.
@@ -270,6 +270,7 @@ Hidden text is swapped for a placeholder:
                           harmless (commit id, checksum) only from level 3
   <KEY> <JWT> <SSH_KEY>   known key formats, login tokens, private keys
   <URL_CRED>  <CC>        user:password inside a URL, card numbers
+  <IBAN>                  bank account numbers with valid check digits (level 2 up)
   <TOKEN>  <LONG_STRING_REDACTED>
                           random-looking strings it cannot name
 
@@ -353,8 +354,19 @@ Safeshell only watches what appears on screen. It does not see:
     a line looks the same as a commit or file checksum), and bare 32-character
     keys with no label (some Datadog keys).
   - A short password that looks like a word (hunter2). No filter can tell it
-    from English. Random strings of 20 characters or less are caught about
-    8 times in 10; 32 or more, almost always.
+    from English.
+  - A random string with NO label in front of it, when it is short. How often
+    one is caught depends on the level (measured, 300 strings per box):
+      length      level 1   level 2   level 3   level 4
+      14          never     never     never     never
+      16-18       never     never     never     9 in 10
+      20-22       never     never     almost all  almost all
+      24          never     almost all  almost all  almost all
+      32 or more  almost all  almost all  almost all  almost all
+    With a label (password=, API_KEY:, ...) length does not matter.
+  - A hostname of two or three letters (vm, pi) in the middle of a line. It is
+    hidden where it looks like a name (user@vm, vm:~$), not as a bare word,
+    because it would also hide half of ordinary English.
   - A bare domain with no http:// or www in front (allegro.pl) at level 4.
   - Project, client or container names, unless you add them as your own names.
   - Anything before you type `safeshell`: the outer prompt, a boot menu, or an

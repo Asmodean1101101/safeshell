@@ -1,6 +1,4 @@
 """--random-host (v8.3.0). Nothing here changes the real hostname or needs root."""
-import os
-import re
 import tempfile
 import unittest
 from unittest import mock
